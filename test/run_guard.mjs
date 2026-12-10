@@ -10,15 +10,20 @@ const settings = { hostUni: 'Example Host University', place: 'Example City', pr
 const base = { firstName: 'Giulia', lastName: 'Rossi', homeUni: 'Politecnico di Milano', requestType: 'both', arrival: '2026-10-07', departure: '2027-02-15' };
 const B = new Uint8Array(fs.readFileSync('test/fixtures/B_word_both_split.pdf'));
 const A = new Uint8Array(fs.readFileSync('test/fixtures/A_word_arrival.pdf'));
+const SEM = { ...settings, erasmus: 'D EX01', winterStart: '10-01', summerStart: '04-01' };
 const cases = [
   ['both, original PDF again, status depsubmitted', B, { ...base, status: 'depsubmitted' }, 'rejected'],
   ['both, original PDF again, signed PDF in entry', B, { ...base, signedPdf: 'Rossi_Giulia_Arrival_signed.pdf' }, 'rejected'],
   ['both, first time, departure already past', B, { ...base }, 'ok'],
+  ['arrival before winter semester start', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', arrival: '2026-09-20', semester: 'Winter semester', acadYear: '2026/27' }, 'rejected', SEM],
+  ['arrival on winter semester start', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', arrival: '2026-10-01', semester: 'Winter semester', acadYear: '2026/27' }, 'ok', SEM],
+  ['arrival before summer semester start', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-07-31', departure: '', arrival: '2027-03-20', semester: 'Summer semester', acadYear: '2026/27' }, 'rejected', { ...SEM }, '2027-04-10'],
+  ['academic year uses winter start', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-07-31', arrival: '2026-09-30', semester: 'Academic year', acadYear: '2026/27' }, 'rejected', SEM],
   ['arrival, home uni as ID', A, { ...base, requestType: 'arrival', homeUni: '4711', homeId: 'X', expDeparture: '2027-02-15' }, 'error'],
 ];
 let fail = 0;
-for (const [name, bytes, rec, want] of cases) {
-  const r = await processDocument(bytes, rec, settings, env);
+for (const [name, bytes, rec, want, st, today] of cases) {
+  const r = await processDocument(bytes, rec, st || settings, today ? { ...env, today } : env);
   const ok = r.status === want || (want === 'ok' && r.status === 'warning');
   if (!ok) fail++;
   console.log(ok ? 'PASS' : 'FAIL', name, '->', r.status, [...r.reasons, ...r.staffErrors].join(' | ').slice(0, 110));

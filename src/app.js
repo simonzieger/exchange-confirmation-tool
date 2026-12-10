@@ -64,6 +64,8 @@ const DEFAULT_SETTINGS = {
   ownerPassword: '',
   lock: true,
   earliestDate: '',
+  winterStart: '',
+  summerStart: '',
   mailSignature: '',
 };
 
@@ -534,7 +536,9 @@ function openSettings() {
       h('label', {}, 'Lock output PDFs'), h('div', {}, lock, h('span', { class: 'small muted' }, ' Only used without a digital signature. Everyone can open and print. Changes need the owner password.')),
       h('label', {}, 'Owner password'), h('div', {}, pw, ' ', h('button', { class: 'link', onclick: () => { pw.type = pw.type === 'password' ? 'text' : 'password'; } }, 'show'),
         h('div', { class: 'small muted' }, 'Needed to add the departure part later. Keep it safe. If it is lost, locked PDFs cannot be completed.')),
-      ...field('earliestDate', 'Earliest allowed arrival date', 'date', 'Optional. Earlier arrival dates are rejected (for example the semester start).'),
+      ...field('winterStart', 'Winter semester starts (MM-DD)', 'text', 'Optional, e.g. 10-01. Also used for "academic year". Earlier arrival dates are rejected. Needs the columns "duration of stay" and "academic year".'),
+      ...field('summerStart', 'Summer semester starts (MM-DD)', 'text', 'Optional, e.g. 04-01. The year is the second year of the academic year (2026/27 → 2027).'),
+      ...field('earliestDate', 'Earliest allowed arrival date (fixed)', 'date', 'Optional. One fixed date for all entries. Usually leave empty and use the semester starts.'),
       ...field('mailSignature', 'Signature line in emails')),
   );
   const dlg = dialog('Settings', body, [

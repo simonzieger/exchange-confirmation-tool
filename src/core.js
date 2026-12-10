@@ -718,7 +718,12 @@ export async function processDocument(bytes, record, settings, env) {
   if (datesUsed.ARRIVAL && datesUsed.ARRIVAL > today) reject(`Your arrival date (${fmtDate(datesUsed.ARRIVAL)}) is in the future. We sign only on or after the day of your first academic activity.`);
   if (datesUsed.DEPARTURE && datesUsed.DEPARTURE > today && !res.reasons.some((x) => x.includes('only one signature field'))) reject(`Your departure date (${fmtDate(datesUsed.DEPARTURE)}) is in the future. We sign only on or after the day of your last academic activity.`);
   if (record.arrival && record.departure && record.departure < record.arrival) reject('Your departure date is before your arrival date. Please correct your entry.');
-  if (settings.earliestDate && datesUsed.ARRIVAL && datesUsed.ARRIVAL < settings.earliestDate) reject(`Your arrival date (${fmtDate(datesUsed.ARRIVAL)}) is before the start of the semester (${fmtDate(settings.earliestDate)}).`);
+  if (settings.earliestDate && datesUsed.ARRIVAL && datesUsed.ARRIVAL < settings.earliestDate) reject(`Your arrival date (${fmtDate(datesUsed.ARRIVAL)}) is before the start of the semester (${fmtDate(settings.earliestDate)}). This is the earliest date we can confirm. Please edit your entry and enter this date.`);
+  if (datesUsed.ARRIVAL && (settings.winterStart || settings.summerStart)) {
+    const start = semesterStart(record.semester, record.acadYear, settings);
+    if (start === null) res.warnings.push(`Could not find the semester start from "${record.semester || ''}" / "${record.acadYear || ''}". Please check the arrival date by hand.`);
+    else if (datesUsed.ARRIVAL < start) reject(`Your arrival date (${fmtDate(datesUsed.ARRIVAL)}) is before the start of your semester (${fmtDate(start)}). ${fmtDate(start)} is the earliest date we can confirm, also if your first activity (e.g. a language course) was earlier. Please edit your entry and enter ${fmtDate(start)}.`);
+  }
   if (mode === 'phase2' && !record.departure) reject('Please enter your departure date in the web form.');
 
   // 8b. Values from list fields must be names, not internal IDs of the web form
@@ -1021,6 +1026,22 @@ export async function processDocument(bytes, record, settings, env) {
   res.output = await doc.save({ useObjectStreams: false });
   res.status = res.warnings.length ? 'warning' : 'ok';
   return res;
+}
+
+/**
+ * Start of the semester of a stay, from the web form values.
+ * semester: "Winter semester" | "Summer semester" | "Academic year"; acadYear: "2026/27".
+ * settings.winterStart / summerStart: "MM-DD" (e.g. "10-01", "04-01"). Returns ISO date or null.
+ */
+export function semesterStart(semester, acadYear, settings) {
+  const m = /(\d{4})/.exec(String(acadYear || ''));
+  if (!m) return null;
+  const y = Number(m[1]);
+  const sem = String(semester || '').toLowerCase();
+  const mmdd = (v) => (/^\d{2}-\d{2}$/.test(String(v || '')) ? v : null);
+  if (/summer|sommer/.test(sem)) return mmdd(settings.summerStart) ? `${y + 1}-${settings.summerStart}` : null;
+  if (/winter|year|jahr/.test(sem)) return mmdd(settings.winterStart) ? `${y}-${settings.winterStart}` : null;
+  return null;
 }
 
 function atobPoly(b64) {
