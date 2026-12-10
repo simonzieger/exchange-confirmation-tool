@@ -11,7 +11,7 @@ Every home university sends its own form. Instead of filling in each form by han
 ## Features
 
 - Detects anchors in page text (Word → PDF), in PDF form fields and in text boxes added with free PDF viewers (Edge, Firefox, Acrobat Reader, macOS Preview), also on scanned forms.
-- Automatic rejection with a clear reason for the student: missing or misspelled anchors, missing data, dates in the future, departure before arrival, arrival before the semester start (configurable start dates for winter and summer semester), or a single signature for a stay that has not ended yet.
+- Automatic rejection with a clear reason for the student: missing or misspelled anchors, missing data, dates in the future, departure before arrival, arrival before the semester start (configurable start dates for winter and summer semester), a departure without proof of the last exam (optional), or a single signature for a stay that has not ended yet.
 - `:FILLED` for fields that are already filled in, `:ARR` / `:DEP` for forms with separate arrival and departure parts. The arrival part is signed first. After the stay, the same PDF is completed.
 - Fits values into table cells and next to punctuation, chooses a stamp position that covers as little text as possible, and adds "p.p." for people who sign on behalf of someone else.
 - Unicode names (for example Łukasz, Ğür) with an embedded font.

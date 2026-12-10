@@ -725,6 +725,11 @@ export async function processDocument(bytes, record, settings, env) {
     else if (datesUsed.ARRIVAL < start) reject(`Your arrival date (${fmtDate(datesUsed.ARRIVAL)}) is before the start of your semester (${fmtDate(start)}). ${fmtDate(start)} is the earliest date we can confirm, also if your first activity (e.g. a language course) was earlier. Please edit your entry and enter ${fmtDate(start)}.`);
   }
   if (mode === 'phase2' && !record.departure) reject('Please enter your departure date in the web form.');
+  // proof of the last exam: needed whenever a departure is confirmed (not for arrival only)
+  const writesDeparture = toWrite.some((a) => a.key === 'DEPARTURE' && !a.filled) || record.requestType === 'departure';
+  if (settings.requireExamProof && writesDeparture && !String(record.screenshot || '').trim()) {
+    reject('Please upload the screenshot of your exam list in the web form. We need it for every confirmation of departure / stay.');
+  }
 
   // 8b. Values from list fields must be names, not internal IDs of the web form
   for (const key of ['HOMEUNI', 'COUNTRY']) {

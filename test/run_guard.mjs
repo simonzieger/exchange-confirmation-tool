@@ -11,6 +11,7 @@ const base = { firstName: 'Giulia', lastName: 'Rossi', homeUni: 'Politecnico di 
 const B = new Uint8Array(fs.readFileSync('test/fixtures/B_word_both_split.pdf'));
 const A = new Uint8Array(fs.readFileSync('test/fixtures/A_word_arrival.pdf'));
 const SEM = { ...settings, erasmus: 'D EX01', winterStart: '10-01', summerStart: '04-01' };
+const EX = { ...settings, requireExamProof: true };
 const cases = [
   ['both, original PDF again, status depsubmitted', B, { ...base, status: 'depsubmitted' }, 'rejected'],
   ['both, original PDF again, signed PDF in entry', B, { ...base, signedPdf: 'Rossi_Giulia_Arrival_signed.pdf' }, 'rejected'],
@@ -19,6 +20,11 @@ const cases = [
   ['arrival on winter semester start', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', arrival: '2026-10-01', semester: 'Winter semester', acadYear: '2026/27' }, 'ok', SEM],
   ['arrival before summer semester start', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-07-31', departure: '', arrival: '2027-03-20', semester: 'Summer semester', acadYear: '2026/27' }, 'rejected', { ...SEM }, '2027-04-10'],
   ['academic year uses winter start', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-07-31', arrival: '2026-09-30', semester: 'Academic year', acadYear: '2026/27' }, 'rejected', SEM],
+  ['departure without exam list', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', screenshot: '' }, 'rejected', EX],
+  ['departure with exam list', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', screenshot: 'exam.png' }, 'ok', EX],
+  ['both, arrival part only, no exam list needed', B, { ...base, departure: '', screenshot: '' }, 'ok', EX, '2026-12-10'],
+  ['both, full, without exam list', B, { ...base, screenshot: '' }, 'rejected', EX],
+  ['arrival only, no exam list needed', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', screenshot: '' }, 'ok', { ...EX, erasmus: 'D EX01' }],
   ['arrival, home uni as ID', A, { ...base, requestType: 'arrival', homeUni: '4711', homeId: 'X', expDeparture: '2027-02-15' }, 'error'],
 ];
 let fail = 0;

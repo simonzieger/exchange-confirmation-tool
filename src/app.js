@@ -24,7 +24,7 @@ const FIELDS = [
   ['id', 'Entry ID'], ['lastName', 'Family name'], ['firstName', 'First name(s)'], ['studentId', 'Student number (host university)'],
   ['homeId', 'Student ID at home university'], ['email', 'Email'], ['homeUni', 'Home university'], ['country', 'Country of home university'],
   ['programme', 'Study programme'], ['semester', 'Duration of stay'], ['acadYear', 'Academic year'], ['requestType', 'Request type'],
-  ['arrival', 'Arrival date'], ['departure', 'Departure date'], ['expDeparture', 'Expected departure date'], ['fileName', 'File name in export'], ['status', 'Status in web form'], ['signedPdf', 'Signed PDF in web form'], ['comment', 'Comment'],
+  ['arrival', 'Arrival date'], ['departure', 'Departure date'], ['expDeparture', 'Expected departure date'], ['fileName', 'File name in export'], ['status', 'Status in web form'], ['signedPdf', 'Signed PDF in web form'], ['screenshot', 'Exam list screenshot (file name)'], ['comment', 'Comment'],
 ];
 const DATE_FIELDS = ['arrival', 'departure', 'expDeparture'];
 const GUESS = [
@@ -47,6 +47,7 @@ const GUESS = [
   ['comment', /comment/i],
   ['status', /^status$/i],
   ['signedPdf', /signed/i],
+  ['screenshot', /screenshot|exam ?list/i],
 ];
 
 const DEFAULT_SETTINGS = {
@@ -66,6 +67,7 @@ const DEFAULT_SETTINGS = {
   earliestDate: '',
   winterStart: '',
   summerStart: '',
+  requireExamProof: false,
   mailSignature: '',
 };
 
@@ -538,6 +540,8 @@ function openSettings() {
         h('div', { class: 'small muted' }, 'Needed to add the departure part later. Keep it safe. If it is lost, locked PDFs cannot be completed.')),
       ...field('winterStart', 'Winter semester starts (MM-DD)', 'text', 'Optional, e.g. 10-01. Also used for "academic year". Earlier arrival dates are rejected. Needs the columns "duration of stay" and "academic year".'),
       ...field('summerStart', 'Summer semester starts (MM-DD)', 'text', 'Optional, e.g. 04-01. The year is the second year of the academic year (2026/27 → 2027).'),
+      h('label', {}, 'Require exam list for departure'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireExamProof, onchange: (ev) => { s.requireExamProof = ev.target.checked; } }),
+        h('span', { class: 'small muted' }, ' Reject departure / stay requests without the exam list screenshot (column "Exam list screenshot"). Not checked for arrival only.')),
       ...field('earliestDate', 'Earliest allowed arrival date (fixed)', 'date', 'Optional. One fixed date for all entries. Usually leave empty and use the semester starts.'),
       ...field('mailSignature', 'Signature line in emails')),
   );
