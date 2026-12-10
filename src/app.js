@@ -24,7 +24,7 @@ const FIELDS = [
   ['id', 'Entry ID'], ['lastName', 'Family name'], ['firstName', 'First name(s)'], ['studentId', 'Student number (host university)'],
   ['homeId', 'Student ID at home university'], ['email', 'Email'], ['homeUni', 'Home university'], ['country', 'Country of home university'],
   ['programme', 'Study programme'], ['semester', 'Duration of stay'], ['acadYear', 'Academic year'], ['requestType', 'Request type'],
-  ['arrival', 'Arrival date'], ['departure', 'Departure date'], ['expDeparture', 'Expected departure date'], ['fileName', 'File name in export'], ['comment', 'Comment'],
+  ['arrival', 'Arrival date'], ['departure', 'Departure date'], ['expDeparture', 'Expected departure date'], ['fileName', 'File name in export'], ['status', 'Status in web form'], ['signedPdf', 'Signed PDF in web form'], ['comment', 'Comment'],
 ];
 const DATE_FIELDS = ['arrival', 'departure', 'expDeparture'];
 const GUESS = [
@@ -45,6 +45,8 @@ const GUESS = [
   ['arrival', /arrival/i],
   ['departure', /departure|last academic/i],
   ['comment', /comment/i],
+  ['status', /^status$/i],
+  ['signedPdf', /signed/i],
 ];
 
 const DEFAULT_SETTINGS = {

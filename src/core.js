@@ -634,6 +634,11 @@ export async function processDocument(bytes, record, settings, env) {
   const notes = [];
   if (pending) {
     mode = 'phase2';
+  } else if (record.requestType === 'both' && (/arrival ?(part|done)|arrivaldone|depsubmitted|departure part/i.test(String(record.status || '')) || String(record.signedPdf || '').trim())) {
+    // the arrival part was signed earlier: the student must upload exactly that PDF again
+    res.status = 'rejected';
+    reject('We already signed the arrival part of your document. For the departure part, please upload exactly the PDF that we sent you after your arrival, without any changes.');
+    return res;
   } else {
     if (!anchors.length) {
       res.status = 'rejected';
@@ -715,6 +720,12 @@ export async function processDocument(bytes, record, settings, env) {
   if (record.arrival && record.departure && record.departure < record.arrival) reject('Your departure date is before your arrival date. Please correct your entry.');
   if (settings.earliestDate && datesUsed.ARRIVAL && datesUsed.ARRIVAL < settings.earliestDate) reject(`Your arrival date (${fmtDate(datesUsed.ARRIVAL)}) is before the start of the semester (${fmtDate(settings.earliestDate)}).`);
   if (mode === 'phase2' && !record.departure) reject('Please enter your departure date in the web form.');
+
+  // 8b. Values from list fields must be names, not internal IDs of the web form
+  for (const key of ['HOMEUNI', 'COUNTRY']) {
+    const a = toWrite.find((x) => x.key === key && !x.filled && x.value && x.value.text);
+    if (a && /^[0-9]+$/.test(a.value.text)) res.staffErrors.push(`The value for #${key}# is "${a.value.text}". This looks like an internal ID of the web form, not a name. Please check the CSV export.`);
+  }
 
   // 9. Duplicate check: value already in the document but anchor without :FILLED
   for (const key of ['LASTNAME', 'FULLNAME', 'HOMEUNI', 'STUDENTID', 'HOMEID']) {
