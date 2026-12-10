@@ -30,18 +30,18 @@ const DATE_FIELDS = ['arrival', 'departure', 'expDeparture'];
 const GUESS = [
   ['id', /^(id|entry ?id|#|_?id|record ?id)$/i],
   ['homeId', /home.*(id|number)|id.*home/i],
-  ['studentId', /student ?number|matrikel|tum.*(id|number)|student ?id/i],
+  ['studentId', /student ?number|matrikel|matr|tum.*(id|number)|student ?id/i],
   ['lastName', /family|surname|last ?name/i],
   ['firstName', /first ?name|given/i],
   ['email', /e-?mail/i],
   ['country', /country/i],
-  ['homeUni', /home ?univ|sending|home institution/i],
+  ['homeUni', /home ?univ|sending|home institution|partner ?uni/i],
   ['programme', /programme|program|study|degree/i],
-  ['acadYear', /academic ?year/i],
+  ['acadYear', /academic ?year|^year$/i],
   ['semester', /duration|semester/i],
   ['requestType', /request|type/i],
   ['fileName', /form ?sheet|file|upload|attachment|pdf/i],
-  ['expDeparture', /approx|expected/i],
+  ['expDeparture', /approx|expected|^exp/i],
   ['arrival', /arrival/i],
   ['departure', /departure|last academic/i],
   ['comment', /comment/i],
@@ -158,6 +158,7 @@ function guessMapping(headers) {
       if ((field === 'arrival' || field === 'departure') && /form|sheet|file|upload|screenshot/i.test(hd)) return false;
       if (field === 'homeUni' && /country|id\b|number/i.test(hd)) return false;
       if (field === 'requestType' && /file|date/i.test(hd)) return false;
+      if (field === 'fileName' && /signed|screenshot/i.test(hd)) return false;
       return true;
     });
     if (idx >= 0) { map[field] = idx; used.add(idx); }
