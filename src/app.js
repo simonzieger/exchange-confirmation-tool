@@ -195,8 +195,12 @@ function autoAssign() {
   for (const f of looseFiles) {
     const n = normName(f.name);
     const hits = entries.filter((e) => !e.file && e.record.fileName && (normName(e.record.fileName) === n || normName(e.record.fileName).includes(n) || n.includes(normName(e.record.fileName))));
-    if (hits.length === 1) { hits[0].file = f; hits[0].result = null; }
-    else still.push(f);
+    if (hits.length === 1) { hits[0].file = f; hits[0].result = null; continue; }
+    // fallback: the student's family name in the file name (e.g. Rossi_Giulia_Arrival.pdf)
+    const pool = hits.length ? hits : entries.filter((e) => !e.file);
+    const plain = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const byName = pool.filter((e) => plain(e.record.lastName).length >= 3 && plain(n).includes(plain(e.record.lastName)));
+    if (byName.length === 1) { byName[0].file = f; byName[0].result = null; } else still.push(f);
   }
   looseFiles = still;
 }
