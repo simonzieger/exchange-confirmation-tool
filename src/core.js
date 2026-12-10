@@ -830,6 +830,9 @@ export async function processDocument(bytes, record, settings, env) {
     const page = pages[first.page];
     let t = '';
     run.forEach((a, i) => { if (i > 0) t += run[i - 1].lineStr.slice(run[i - 1].end, a.start); t += a.value.text; });
+    if (run.length > 1) { // cover the separators between the anchors too
+      page.drawRectangle({ x: first.x - 0.6, y: first.y - first.size * 0.04, width: last.x + last.w - first.x + 1.2, height: first.size * 0.86, color: rgb(1, 1, 1) });
+    }
     let right = last.right;
     if (last.trail) {
       page.drawRectangle({ x: last.x + last.w, y: last.y - last.size * 0.04, width: last.trailEnd - last.x - last.w + 0.8, height: last.size * 0.86, color: rgb(1, 1, 1) });
