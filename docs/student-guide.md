@@ -1,0 +1,110 @@
+# Confirmation of Arrival / Departure / Stay – How to submit your form
+
+> Template for the page that students see. Replace the parts in [square brackets].
+
+We sign the confirmation form of your home university. We fill in the data for you, so please **do not fill in the form yourself**. Instead, type short codes called **anchors** into the form. The anchors show us where each piece of information goes. Our system then fills in your data from this web form, adds the dates, the stamp and the signature, and sends you the signed PDF.
+
+## Before you start
+
+- **Arrival** is the day of your first academic activity at [host university] (for example orientation week, language course or welcome event). It is not the day you arrive in Munich.
+- **Departure** is the day of your last academic activity at [host university] (for example your last exam or the end of your thesis). It is not the day you leave Munich.
+- **We never sign in advance.** We sign only on or after the date that we confirm. Requests with dates in the future are rejected automatically.
+- Get the form from your **home university**. We do not provide our own form. The form must be in English or German.
+
+## Step 1 – Type anchors instead of your data
+
+Type the anchor exactly where the information belongs: on the line, in the box or in the table cell. Leave everything else in these places empty.
+
+**About you** (taken from your web form entry)
+
+| Anchor | What we fill in |
+|---|---|
+| `#FULLNAME#` | Your full name. If the form has separate fields, use `#FIRSTNAME#` and `#LASTNAME#`. |
+| `#STUDENTID#` | Your student number at [host university] |
+| `#HOMEID#` | Your student ID at your home university |
+| `#EMAIL#` | Your email address |
+| `#HOMEUNI#` | Your home university |
+| `#COUNTRY#` | Country of your home university |
+| `#PROGRAMME#` | Your study programme |
+| `#SEMESTER#` | Duration of your stay (semester) |
+| `#ACADYEAR#` | Academic year |
+
+**Dates**
+
+| Anchor | What we fill in |
+|---|---|
+| `#ARRIVAL#` | Your arrival date (first academic activity) |
+| `#DEPARTURE#` | Your departure date (last academic activity) |
+| `#EXPDEPARTURE#` | Your *expected* end of stay. Use this only on arrival forms that ask for it. |
+
+**Our part** (please also anchor these – do not fill them in yourself)
+
+| Anchor | What we fill in |
+|---|---|
+| `#HOSTUNI#` | Name of [host university] |
+| `#ERASMUS#` | Erasmus code of [host university] |
+| `#FACULTY#` | School / department |
+| `#ADDRESS#` | Address of our office |
+| `#CONTACT#` | Our email address |
+| `#PHONE#` | Our phone number |
+| `#PLACE#` | Place of signature |
+| `#DATE#` | Date of signature |
+| `#SIGNER#` | Name of the person who signs |
+| `#POSITION#` | Position of the person who signs |
+| `#STAMP#` | Stamp and signature |
+
+**Always required:** your name, `#DATE#` and `#STAMP#`. For an arrival also `#ARRIVAL#`, for a departure also `#DEPARTURE#`.
+
+If your form asks for something that is **not** in these lists (for example "purpose of stay"), fill it in yourself.
+
+### Rules for anchors
+
+1. Every anchor starts **and** ends with `#`, for example `#LASTNAME#`. Do not add spaces.
+2. Anchors must be **typed on the computer**. Handwritten anchors do not work.
+3. Every field that asks for one of the values above needs its anchor, also when the field appears twice.
+4. If you use an anchor, the value must be in your web form entry. Example: if you type `#HOMEID#`, enter your home student ID in the web form.
+
+### Special cases
+
+**Something is already filled in.** Sometimes your home university already printed your name or its own data on the form. Do not delete it. Add the anchor with `:FILLED` next to it, for example `#HOMEUNI:FILLED#`. We then know that this field is complete and we write nothing there.
+
+**Your form has an arrival part and a departure part, each with its own signature.** Add `:ARR` to the date and stamp of the arrival part and `:DEP` to the date and stamp of the departure part:
+
+- Arrival part: `#ARRIVAL#` … `#DATE:ARR#` … `#STAMP:ARR#`
+- Departure part: `#DEPARTURE#` … `#DATE:DEP#` … `#STAMP:DEP#`
+
+Choose "Arrival and departure (one document)" in the web form. We sign the arrival part first and send you the PDF. **After your last academic activity**, edit your entry, enter your departure date and upload exactly the PDF that we sent you. Do not change it. We then sign the departure part.
+
+**Your form has only one signature for the whole stay** (for example "from … to …"). We can sign it only after your last academic activity. Submit it then, as a confirmation of departure / stay.
+
+## Step 2 – How to type anchors (free tools)
+
+| Your document | How to add anchors |
+|---|---|
+| PDF with form fields (you can click into the fields) | Click into the field and type the anchor. Any PDF viewer works, for example Microsoft Edge, Firefox or Adobe Acrobat Reader. |
+| PDF without form fields, or a scan | Use the "Add text" / text box tool of a free PDF viewer: Microsoft Edge (included in Windows), Firefox, Adobe Acrobat Reader ("Fill & Sign") or Preview on a Mac. Click at the right place, type the anchor, save. |
+| Word document | Type the anchors in Word, LibreOffice or Google Docs. Then save or export the document **as PDF**. |
+
+Do not protect the PDF with a password.
+
+## Step 3 – Check and upload
+
+Before you upload, open your saved PDF again and check:
+
+- [ ] All anchors are visible in the saved file.
+- [ ] Each anchor has a `#` at the start and at the end.
+- [ ] Your name, `#DATE#` and `#STAMP#` are there, plus `#ARRIVAL#` and/or `#DEPARTURE#`.
+- [ ] Our part has anchors too, and you did not sign or date it yourself.
+- [ ] The file is a PDF.
+
+Then fill in the web form below and upload the PDF.
+
+## What happens next
+
+- **We check your PDF automatically.** If an anchor is missing or a date is in the future, you receive an email with the exact reason. **Edit your existing entry** and upload a corrected PDF. Please do not create a new entry.
+- **If everything is correct**, we fill in the form, sign and stamp it, and send you the signed PDF by email. The PDF is protected against changes.
+- Make sure that your email address is correct.
+
+## Questions
+
+Please write to [office email address].

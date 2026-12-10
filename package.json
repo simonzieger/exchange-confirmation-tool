@@ -1,0 +1,33 @@
+{
+  "name": "exchange-confirmation-tool",
+  "version": "0.2.0",
+  "description": "Offline single-file tool that fills, stamps and digitally signs confirmation of arrival / departure / stay forms using anchors typed by students.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "author": "Simon Zieger",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/run_core.mjs && node test/run_sign.mjs",
+    "test:ui": "node test/ui_test.mjs && node test/ui_sign_test.mjs",
+    "fixtures": "python3 test/make_docs.py test/fixtures && node test/make_pdfs.mjs test/fixtures",
+    "cert": "sh test/make_cert.sh",
+    "examples": "node test/make_examples.mjs",
+    "guide": "node docs/build_guide.mjs"
+  },
+  "dependencies": {
+    "@cantoo/fontkit": "^2.0.12",
+    "@cantoo/pdf-lib": "^2.11.1",
+    "@signpdf/signer-p12": "^4.1.0",
+    "@signpdf/signpdf": "^4.1.0",
+    "buffer": "^6.0.3",
+    "fflate": "^0.8.4",
+    "node-forge": "^1.4.4",
+    "pdfjs-dist": "^4.10.38"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "marked": "^18.4.1",
+    "playwright-core": "^1.65.2"
+  }
+}

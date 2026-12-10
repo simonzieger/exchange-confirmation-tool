@@ -1,0 +1,13 @@
+node_modules/
+test/out/
+test/shots/
+test/cert/
+test/fixtures/*.docx
+test/fixtures/scan.png
+# never commit real data, certificates or exported settings
+*.p12
+*.pfx
+*.pem
+*settings*.json
+real-data/
+.DS_Store

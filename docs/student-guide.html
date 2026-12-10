@@ -1,0 +1,198 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Student guide – anchors</title>
+<style>body{font:15px/1.55 "Segoe UI",Arial,sans-serif;max-width:860px;margin:30px auto;padding:0 20px;color:#1d2530}
+h1{color:#14519a;font-size:24px}h2{color:#14519a;font-size:19px;margin-top:28px}h3{font-size:16px}
+table{border-collapse:collapse;margin:8px 0 14px}th,td{border:1px solid #cfd6df;padding:5px 9px;text-align:left;vertical-align:top}th{background:#eef2f7}
+code{background:#eef2f7;padding:1px 5px;border-radius:3px;font-size:14px}ul{padding-left:22px}</style></head><body>
+<p style="background:#fff7e0;border:1px solid #f0d58a;padding:8px 12px;font-size:13px">Copy everything below this box into your web page (for example a Confluence page) (select all → copy → paste in the page editor).</p>
+<h1>Confirmation of Arrival / Departure / Stay – How to submit your form</h1>
+<blockquote>
+<p>Template for the page that students see. Replace the parts in [square brackets].</p>
+</blockquote>
+<p>We sign the confirmation form of your home university. We fill in the data for you, so please <strong>do not fill in the form yourself</strong>. Instead, type short codes called <strong>anchors</strong> into the form. The anchors show us where each piece of information goes. Our system then fills in your data from this web form, adds the dates, the stamp and the signature, and sends you the signed PDF.</p>
+<h2>Before you start</h2>
+<ul>
+<li><strong>Arrival</strong> is the day of your first academic activity at [host university] (for example orientation week, language course or welcome event). It is not the day you arrive in Munich.</li>
+<li><strong>Departure</strong> is the day of your last academic activity at [host university] (for example your last exam or the end of your thesis). It is not the day you leave Munich.</li>
+<li><strong>We never sign in advance.</strong> We sign only on or after the date that we confirm. Requests with dates in the future are rejected automatically.</li>
+<li>Get the form from your <strong>home university</strong>. We do not provide our own form. The form must be in English or German.</li>
+</ul>
+<h2>Step 1 – Type anchors instead of your data</h2>
+<p>Type the anchor exactly where the information belongs: on the line, in the box or in the table cell. Leave everything else in these places empty.</p>
+<p><strong>About you</strong> (taken from your web form entry)</p>
+<table>
+<thead>
+<tr>
+<th>Anchor</th>
+<th>What we fill in</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>#FULLNAME#</code></td>
+<td>Your full name. If the form has separate fields, use <code>#FIRSTNAME#</code> and <code>#LASTNAME#</code>.</td>
+</tr>
+<tr>
+<td><code>#STUDENTID#</code></td>
+<td>Your student number at [host university]</td>
+</tr>
+<tr>
+<td><code>#HOMEID#</code></td>
+<td>Your student ID at your home university</td>
+</tr>
+<tr>
+<td><code>#EMAIL#</code></td>
+<td>Your email address</td>
+</tr>
+<tr>
+<td><code>#HOMEUNI#</code></td>
+<td>Your home university</td>
+</tr>
+<tr>
+<td><code>#COUNTRY#</code></td>
+<td>Country of your home university</td>
+</tr>
+<tr>
+<td><code>#PROGRAMME#</code></td>
+<td>Your study programme</td>
+</tr>
+<tr>
+<td><code>#SEMESTER#</code></td>
+<td>Duration of your stay (semester)</td>
+</tr>
+<tr>
+<td><code>#ACADYEAR#</code></td>
+<td>Academic year</td>
+</tr>
+</tbody></table>
+<p><strong>Dates</strong></p>
+<table>
+<thead>
+<tr>
+<th>Anchor</th>
+<th>What we fill in</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>#ARRIVAL#</code></td>
+<td>Your arrival date (first academic activity)</td>
+</tr>
+<tr>
+<td><code>#DEPARTURE#</code></td>
+<td>Your departure date (last academic activity)</td>
+</tr>
+<tr>
+<td><code>#EXPDEPARTURE#</code></td>
+<td>Your <em>expected</em> end of stay. Use this only on arrival forms that ask for it.</td>
+</tr>
+</tbody></table>
+<p><strong>Our part</strong> (please also anchor these – do not fill them in yourself)</p>
+<table>
+<thead>
+<tr>
+<th>Anchor</th>
+<th>What we fill in</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>#HOSTUNI#</code></td>
+<td>Name of [host university]</td>
+</tr>
+<tr>
+<td><code>#ERASMUS#</code></td>
+<td>Erasmus code of [host university]</td>
+</tr>
+<tr>
+<td><code>#FACULTY#</code></td>
+<td>School / department</td>
+</tr>
+<tr>
+<td><code>#ADDRESS#</code></td>
+<td>Address of our office</td>
+</tr>
+<tr>
+<td><code>#CONTACT#</code></td>
+<td>Our email address</td>
+</tr>
+<tr>
+<td><code>#PHONE#</code></td>
+<td>Our phone number</td>
+</tr>
+<tr>
+<td><code>#PLACE#</code></td>
+<td>Place of signature</td>
+</tr>
+<tr>
+<td><code>#DATE#</code></td>
+<td>Date of signature</td>
+</tr>
+<tr>
+<td><code>#SIGNER#</code></td>
+<td>Name of the person who signs</td>
+</tr>
+<tr>
+<td><code>#POSITION#</code></td>
+<td>Position of the person who signs</td>
+</tr>
+<tr>
+<td><code>#STAMP#</code></td>
+<td>Stamp and signature</td>
+</tr>
+</tbody></table>
+<p><strong>Always required:</strong> your name, <code>#DATE#</code> and <code>#STAMP#</code>. For an arrival also <code>#ARRIVAL#</code>, for a departure also <code>#DEPARTURE#</code>.</p>
+<p>If your form asks for something that is <strong>not</strong> in these lists (for example &quot;purpose of stay&quot;), fill it in yourself.</p>
+<h3>Rules for anchors</h3>
+<ol>
+<li>Every anchor starts <strong>and</strong> ends with <code>#</code>, for example <code>#LASTNAME#</code>. Do not add spaces.</li>
+<li>Anchors must be <strong>typed on the computer</strong>. Handwritten anchors do not work.</li>
+<li>Every field that asks for one of the values above needs its anchor, also when the field appears twice.</li>
+<li>If you use an anchor, the value must be in your web form entry. Example: if you type <code>#HOMEID#</code>, enter your home student ID in the web form.</li>
+</ol>
+<h3>Special cases</h3>
+<p><strong>Something is already filled in.</strong> Sometimes your home university already printed your name or its own data on the form. Do not delete it. Add the anchor with <code>:FILLED</code> next to it, for example <code>#HOMEUNI:FILLED#</code>. We then know that this field is complete and we write nothing there.</p>
+<p><strong>Your form has an arrival part and a departure part, each with its own signature.</strong> Add <code>:ARR</code> to the date and stamp of the arrival part and <code>:DEP</code> to the date and stamp of the departure part:</p>
+<ul>
+<li>Arrival part: <code>#ARRIVAL#</code> … <code>#DATE:ARR#</code> … <code>#STAMP:ARR#</code></li>
+<li>Departure part: <code>#DEPARTURE#</code> … <code>#DATE:DEP#</code> … <code>#STAMP:DEP#</code></li>
+</ul>
+<p>Choose &quot;Arrival and departure (one document)&quot; in the web form. We sign the arrival part first and send you the PDF. <strong>After your last academic activity</strong>, edit your entry, enter your departure date and upload exactly the PDF that we sent you. Do not change it. We then sign the departure part.</p>
+<p><strong>Your form has only one signature for the whole stay</strong> (for example &quot;from … to …&quot;). We can sign it only after your last academic activity. Submit it then, as a confirmation of departure / stay.</p>
+<h2>Step 2 – How to type anchors (free tools)</h2>
+<table>
+<thead>
+<tr>
+<th>Your document</th>
+<th>How to add anchors</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>PDF with form fields (you can click into the fields)</td>
+<td>Click into the field and type the anchor. Any PDF viewer works, for example Microsoft Edge, Firefox or Adobe Acrobat Reader.</td>
+</tr>
+<tr>
+<td>PDF without form fields, or a scan</td>
+<td>Use the &quot;Add text&quot; / text box tool of a free PDF viewer: Microsoft Edge (included in Windows), Firefox, Adobe Acrobat Reader (&quot;Fill &amp; Sign&quot;) or Preview on a Mac. Click at the right place, type the anchor, save.</td>
+</tr>
+<tr>
+<td>Word document</td>
+<td>Type the anchors in Word, LibreOffice or Google Docs. Then save or export the document <strong>as PDF</strong>.</td>
+</tr>
+</tbody></table>
+<p>Do not protect the PDF with a password.</p>
+<h2>Step 3 – Check and upload</h2>
+<p>Before you upload, open your saved PDF again and check:</p>
+<ul>
+<li><input disabled="" type="checkbox"> All anchors are visible in the saved file.</li>
+<li><input disabled="" type="checkbox"> Each anchor has a <code>#</code> at the start and at the end.</li>
+<li><input disabled="" type="checkbox"> Your name, <code>#DATE#</code> and <code>#STAMP#</code> are there, plus <code>#ARRIVAL#</code> and/or <code>#DEPARTURE#</code>.</li>
+<li><input disabled="" type="checkbox"> Our part has anchors too, and you did not sign or date it yourself.</li>
+<li><input disabled="" type="checkbox"> The file is a PDF.</li>
+</ul>
+<p>Then fill in the web form below and upload the PDF.</p>
+<h2>What happens next</h2>
+<ul>
+<li><strong>We check your PDF automatically.</strong> If an anchor is missing or a date is in the future, you receive an email with the exact reason. <strong>Edit your existing entry</strong> and upload a corrected PDF. Please do not create a new entry.</li>
+<li><strong>If everything is correct</strong>, we fill in the form, sign and stamp it, and send you the signed PDF by email. The PDF is protected against changes.</li>
+<li>Make sure that your email address is correct.</li>
+</ul>
+<h2>Questions</h2>
+<p>Please write to [office email address].</p>
+</body></html>

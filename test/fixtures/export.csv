@@ -1,0 +1,8 @@
+ID;Family name / surname;First name(s);Student number at host university;Student ID at home university;Email;Your home university;Country of your home university;Study programme;Duration of stay at host university;Academic Year at host university;Request type;Arrival date at host university;Departure date (last academic activity);Approx. departure date;Form sheet;Your comment
+101;Żółkiewski-Ğür;Łukasz;03712345;S-99812;l.z@example.edu;Politechnika Warszawska (Warsaw University of Technology);Poland;Computer Science;Winter semester;2026/27;Confirmation of Arrival;07.10.2026;;28.02.2027;A_word_arrival.pdf;
+102;Rossi;Giulia;03711111;;g.rossi@example.edu;Politecnico di Milano;Italy;Informatics;Winter semester;2026/27;Arrival and departure;07.10.2026;15.02.2027;;B_word_both_split.pdf;
+103;Dubois;Camille;03712222;;c.dubois@example.edu;Université Paris-Saclay;France;Informatics;Whole year;2026/27;Arrival and departure;07.10.2026;15.07.2027;;C_word_both_single.pdf;
+104;Kowalski;Jan;03713333;;j.k@example.edu;Politechnika Warszawska (Warsaw University of Technology);Poland;Informatics;Winter semester;2026/27;Confirmation of Arrival;01.10.2026;;;D_word_filled.pdf;
+105;Novák;Petr;03714444;;p.novak@example.edu;Czech Technical University in Prague;Czech Republic;Informatics;Winter semester;2026/27;Confirmation of Arrival;01.10.2026;;;E_word_broken.pdf;
+106;García;Lucía;03715555;;l.garcia@example.edu;Universidad Politécnica de Madrid;Spain;Informatics;Winter semester;2026/27;Confirmation of Arrival;01.10.2026;;;G_acroform_arrival.pdf;
+107;Andersen;Mette;03716666;;m.a@example.edu;Aarhus University;Denmark;Informatics;Winter semester;2026/27;Confirmation of Arrival;01.10.2026;;;H_scan_with_textboxes.pdf;

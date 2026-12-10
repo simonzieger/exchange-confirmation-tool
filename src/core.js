@@ -1,0 +1,1022 @@
+// Core logic of the Confirmation Tool. No UI, no network.
+// Runs in the browser and in Node (for tests).
+import {
+  PDFDocument, PDFName, PDFHexString, PDFString, PDFDict, PDFArray, PDFNumber,
+  PDFTextField, rgb, decodePDFRawStream, PDFInvalidObject,
+} from '@cantoo/pdf-lib';
+import forge from 'node-forge';
+import signpdf from '@signpdf/signpdf';
+import { P12Signer } from '@signpdf/signer-p12';
+
+export const TOOL_VERSION = '0.2.0';
+const META_KEY = 'ConfirmationToolData'; // catalog entry -> stream with JSON
+const META_KEY_OLD = 'TUMConfirmationData'; // read only (prototype files)
+
+function readToolData(doc) {
+  try {
+    const ref = doc.catalog.get(PDFName.of(META_KEY)) || doc.catalog.get(PDFName.of(META_KEY_OLD));
+    if (!ref) return null;
+    const st = doc.context.lookup(ref);
+    return JSON.parse(new TextDecoder().decode(decodePDFRawStream(st).decode()));
+  } catch (e) { return null; }
+}
+function writeToolData(doc, data) {
+  const st = doc.context.flateStream(JSON.stringify(data));
+  doc.catalog.set(PDFName.of(META_KEY), doc.context.register(st));
+}
+
+// ---------------------------------------------------------------------------
+// Anchor definitions
+// ---------------------------------------------------------------------------
+export const ANCHORS = {
+  // Student data (web form)
+  LASTNAME:     { group: 'Student', label: 'Family name', field: 'lastName' },
+  FIRSTNAME:    { group: 'Student', label: 'First name(s)', field: 'firstName' },
+  FULLNAME:     { group: 'Student', label: 'Full name (first + family name)', field: '__full' },
+  STUDENTID:    { group: 'Student', label: 'Student number at the host university', field: 'studentId' },
+  HOMEID:       { group: 'Student', label: 'Student ID at home university', field: 'homeId' },
+  EMAIL:        { group: 'Student', label: 'Email address', field: 'email' },
+  HOMEUNI:      { group: 'Student', label: 'Home university', field: 'homeUni' },
+  COUNTRY:      { group: 'Student', label: 'Country of home university', field: 'country' },
+  PROGRAMME:    { group: 'Student', label: 'Study programme', field: 'programme' },
+  SEMESTER:     { group: 'Student', label: 'Duration of stay (semester)', field: 'semester' },
+  ACADYEAR:     { group: 'Student', label: 'Academic year', field: 'acadYear' },
+  // Dates
+  ARRIVAL:      { group: 'Dates', label: 'Arrival date (first academic activity)', field: 'arrival', date: true },
+  DEPARTURE:    { group: 'Dates', label: 'Departure date (last academic activity)', field: 'departure', date: true },
+  EXPDEPARTURE: { group: 'Dates', label: 'Expected departure date (arrival forms only)', field: 'expDeparture', date: true, future: true },
+  DATE:         { group: 'Dates', label: 'Date of signature (filled in by the host university)', special: 'today' },
+  // Host university data (settings)
+  HOSTUNI:      { group: 'Host university', label: 'Host university name', setting: 'hostUni' },
+  ERASMUS:      { group: 'Host university', label: 'Erasmus code of the host university', setting: 'erasmus' },
+  FACULTY:      { group: 'Host university', label: 'School / department', setting: 'faculty' },
+  ADDRESS:      { group: 'Host university', label: 'Address', setting: 'address' },
+  CONTACT:      { group: 'Host university', label: 'Contact email', setting: 'contact' },
+  PHONE:        { group: 'Host university', label: 'Phone', setting: 'phone' },
+  PLACE:        { group: 'Host university', label: 'Place of signature', setting: 'place' },
+  SIGNER:       { group: 'Host university', label: 'Name of the signing person', profile: 'name' },
+  POSITION:     { group: 'Host university', label: 'Position of the signing person', profile: 'position' },
+  STAMP:        { group: 'Host university', label: 'Stamp with signature', special: 'stamp' },
+};
+
+export const ALIASES = {
+  NAME: 'FULLNAME', STUDENTNAME: 'FULLNAME', SURNAME: 'LASTNAME', FAMILYNAME: 'LASTNAME',
+  GIVENNAME: 'FIRSTNAME', MATRIKEL: 'STUDENTID', MATRICULATION: 'STUDENTID',
+  ERASMUSCODE: 'ERASMUS', SIGNATURE: 'STAMP', SIGN: 'STAMP', SIGNDATE: 'DATE', TODAY: 'DATE',
+  UNIVERSITY: 'HOMEUNI', HOMEUNIVERSITY: 'HOMEUNI', HOSTUNIVERSITY: 'HOSTUNI', PROGRAM: 'PROGRAMME',
+};
+const MODIFIERS = ['FILLED', 'ARR', 'DEP'];
+const ANCHOR_RE = /#\s*([A-Za-z]{2,20})\s*((?::\s*[A-Za-z]+\s*)*)#/g;
+const STRAY_RE = /#\s*([A-Za-z]{3,20})(?![A-Za-z\s:]*#)/g;
+
+export function parseAnchors(text) {
+  const out = [];
+  if (!text) return out;
+  const re = new RegExp(ANCHOR_RE.source, 'g');
+  let m;
+  while ((m = re.exec(text))) {
+    const raw = m[0];
+    let key = m[1].toUpperCase();
+    if (ALIASES[key]) key = ALIASES[key];
+    const mods = m[2] ? m[2].split(':').map((s) => s.trim().toUpperCase()).filter(Boolean) : [];
+    out.push({ raw, key, mods, start: m.index, end: m.index + raw.length });
+  }
+  return out;
+}
+
+function strayAnchors(text) {
+  const cleaned = text.replace(ANCHOR_RE, ' ');
+  const out = [];
+  STRAY_RE.lastIndex = 0;
+  let m;
+  while ((m = STRAY_RE.exec(cleaned))) {
+    const w = m[1].toUpperCase();
+    const known = Object.keys(ANCHORS).concat(Object.keys(ALIASES)).some((k) => k.startsWith(w) || w.startsWith(k));
+    out.push({ token: m[0].trim(), known });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+export function fmtDate(iso) {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-');
+  return `${d}.${m}.${y}`;
+}
+
+export function parseDate(v) {
+  if (v === undefined || v === null) return '';
+  let s = String(v).trim();
+  if (!s) return '';
+  if (/^\d{12,13}$/.test(s)) { // timestamp in ms
+    const dt = new Date(Number(s));
+    return isoLocal(dt);
+  }
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return iso(+m[1], +m[2], +m[3]);
+  m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
+  if (m) return iso(+m[3], +m[2], +m[1]);
+  const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  m = s.match(/^(\d{1,2})\.?\s+([A-Za-z]{3,})\.?\s+(\d{4})/);
+  if (m) { const mo = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()); if (mo >= 0) return iso(+m[3], mo + 1, +m[1]); }
+  m = s.match(/^([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})/);
+  if (m) { const mo = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()); if (mo >= 0) return iso(+m[3], mo + 1, +m[2]); }
+  return '';
+}
+function iso(y, m, d) {
+  if (m < 1 || m > 12 || d < 1 || d > 31) return '';
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+export function isoLocal(dt) { return iso(dt.getFullYear(), dt.getMonth() + 1, dt.getDate()); }
+
+function norm(s) {
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+export function normalizeRequestType(v) {
+  const s = norm(v);
+  if (!s) return '';
+  if (s.includes('both') || (s.includes('arrival') && (s.includes('departure') || s.includes('stay')))) return 'both';
+  if (s.includes('arrival')) return 'arrival';
+  if (s.includes('departure') || s.includes('stay')) return 'departure';
+  return '';
+}
+
+function decodeText(obj) {
+  if (!obj) return '';
+  if (obj instanceof PDFString || obj instanceof PDFHexString) return obj.decodeText();
+  return '';
+}
+
+function parseDA(da) {
+  const m = /([\d.]+)\s+Tf/.exec(da || '');
+  return m ? parseFloat(m[1]) : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Detection
+// ---------------------------------------------------------------------------
+
+// Page text through pdf.js. measure(str) returns a relative width (any unit).
+async function extractPageText(pdfjsLib, bytes, measure, password) {
+  const task = pdfjsLib.getDocument({
+    data: bytes.slice(0), password, isEvalSupported: false, disableFontFace: true,
+    useSystemFonts: false, stopAtErrors: false,
+  });
+  const doc = await task.promise;
+  const pages = [];
+  let lineCounter = 0;
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    const tc = await page.getTextContent();
+    const vp = page.getViewport({ scale: 1 });
+    const vlines = await verticalLines(pdfjsLib, page);
+    const items = [];
+    for (const it of tc.items) {
+      if (!it.str) continue;
+      const [a, b, c, d, e, f] = it.transform;
+      if (Math.abs(b) > 0.01 || Math.abs(c) > 0.01 || a <= 0) continue; // only horizontal text
+      const size = Math.abs(d) || Math.abs(a);
+      items.push({ str: it.str, x: e, y: f, w: it.width, size });
+    }
+    // group into lines
+    items.sort((p1, p2) => (p2.y - p1.y) || (p1.x - p2.x));
+    const lines = [];
+    for (const it of items) {
+      const line = lines.find((l) => Math.abs(l.y - it.y) < Math.max(1.5, 0.3 * it.size));
+      if (line) line.items.push(it); else lines.push({ y: it.y, items: [it] });
+    }
+    const out = [];
+    for (const line of lines) {
+      line.items.sort((p1, p2) => p1.x - p2.x);
+      let str = '';
+      const map = []; // char index -> {it, k}
+      let prev = null;
+      for (const it of line.items) {
+        if (prev) {
+          const gap = it.x - (prev.x + prev.w);
+          if (gap > 0.2 * it.size && !str.endsWith(' ')) { str += ' '; map.push(null); }
+        }
+        for (let k = 0; k < it.str.length; k++) { map.push({ it, k }); }
+        str += it.str;
+        prev = it;
+      }
+      out.push({ y: line.y, str, map });
+    }
+    const boxes = items.filter((it) => !it.str.includes('#') && it.str.trim()).map((it) => ({ x: it.x, y: it.y - it.size * 0.2, w: it.w, h: it.size }));
+    pages.push({ lines: out, boxes, vlines, width: vp.viewBox[2] - vp.viewBox[0], height: vp.viewBox[3] - vp.viewBox[1], x0: vp.viewBox[0], y0: vp.viewBox[1] });
+  }
+  await doc.destroy();
+
+  const xAt = (it, k) => {
+    const full = measure(it.str);
+    if (!full) return it.x + (it.w * k) / Math.max(1, it.str.length);
+    return it.x + it.w * (measure(it.str.slice(0, k)) / full);
+  };
+
+  const anchors = [];
+  const plain = []; // text without anchors, per page, for duplicate search
+  const stray = [];
+  pages.forEach((pg, pi) => {
+    const texts = [];
+    for (const line of pg.lines) {
+      const found = parseAnchors(line.str);
+      for (const s of strayAnchors(line.str)) stray.push({ ...s, page: pi });
+      texts.push(line.str.replace(ANCHOR_RE, ' '));
+      const nextVisibleX = (from) => {
+        for (let j = from; j < line.str.length; j++) {
+          const c = line.map[j];
+          if (c && line.str[j].trim()) return xAt(c.it, c.k);
+        }
+        return null;
+      };
+      line.idx = (line.idx ?? (lineCounter++));
+      for (const a of found) {
+        let i0 = a.start; while (i0 < a.end && !line.map[i0]) i0++;
+        let i1 = a.end - 1; while (i1 > i0 && !line.map[i1]) i1--;
+        const c0 = line.map[i0]; const c1 = line.map[i1];
+        if (!c0 || !c1) continue;
+        const x0 = xAt(c0.it, c0.k);
+        const x1 = xAt(c1.it, c1.k + 1);
+        const size = c0.it.size;
+        const yMid = line.y + size * 0.3;
+        const cap = (r) => {
+          let right = r !== null ? r : pg.x0 + pg.width - 30;
+          for (const v of pg.vlines) {
+            if (v.x > x0 + 3 && v.x - 2 < right && v.y0 - 1 <= yMid && yMid <= v.y1 + 1) right = v.x - 2;
+          }
+          return right;
+        };
+        // a punctuation mark right after the anchor ("#PLACE#, ...") is redrawn after the value
+        let trail = ''; let trailEnd = null; let rightAfterTrail = null;
+        const tc = line.str[a.end]; const tm = line.map[a.end];
+        if (tc && ',;.:'.includes(tc) && tm && (a.end + 1 >= line.str.length || !line.str[a.end + 1].trim())) {
+          trail = tc; trailEnd = xAt(tm.it, tm.k + 1); rightAfterTrail = cap(nextVisibleX(a.end + 1));
+        }
+        anchors.push({
+          ...a, source: 'text', page: pi, x: x0, y: line.y, w: Math.max(1, x1 - x0), size, right: cap(nextVisibleX(a.end)),
+          line: `${pi}:${line.idx}`, lineStr: line.str, trail, trailEnd, rightAfterTrail,
+        });
+      }
+    }
+    plain.push(texts.join('\n'));
+  });
+  return { anchors, plain, stray, pageCount: pages.length, boxes: pages.map((p) => p.boxes) };
+}
+
+// Vertical lines (table borders) of a page, in PDF coordinates.
+async function verticalLines(pdfjsLib, page) {
+  const out = [];
+  let ol;
+  try { ol = await page.getOperatorList(); } catch (e) { return out; }
+  const O = pdfjsLib.OPS;
+  let ctm = [1, 0, 0, 1, 0, 0];
+  const stack = [];
+  const mul = (m, c) => [m[0] * c[0] + m[1] * c[2], m[0] * c[1] + m[1] * c[3], m[2] * c[0] + m[3] * c[2], m[2] * c[1] + m[3] * c[3], m[4] * c[0] + m[5] * c[2] + c[4], m[4] * c[1] + m[5] * c[3] + c[5]];
+  const tp = (x, y) => [x * ctm[0] + y * ctm[2] + ctm[4], x * ctm[1] + y * ctm[3] + ctm[5]];
+  const addSeg = (p1, p2) => {
+    if (Math.abs(p1[0] - p2[0]) < 1.5 && Math.abs(p1[1] - p2[1]) > 3) out.push({ x: (p1[0] + p2[0]) / 2, y0: Math.min(p1[1], p2[1]), y1: Math.max(p1[1], p2[1]) });
+  };
+  for (let i = 0; i < ol.fnArray.length; i++) {
+    const fn = ol.fnArray[i]; const args = ol.argsArray[i];
+    if (fn === O.save) stack.push(ctm);
+    else if (fn === O.restore) ctm = stack.pop() || ctm;
+    else if (fn === O.transform) ctm = mul(args, ctm);
+    else if (fn === O.paintFormXObjectBegin) { stack.push(ctm); if (args && args[0]) ctm = mul(args[0], ctm); }
+    else if (fn === O.paintFormXObjectEnd) ctm = stack.pop() || ctm;
+    else if (fn === O.constructPath) {
+      const ops = args[0]; const c = args[1];
+      let k = 0; let cur = [0, 0];
+      for (const op of ops) {
+        if (op === O.moveTo) { cur = tp(c[k], c[k + 1]); k += 2; }
+        else if (op === O.lineTo) { const n = tp(c[k], c[k + 1]); addSeg(cur, n); cur = n; k += 2; }
+        else if (op === O.curveTo) { cur = tp(c[k + 4], c[k + 5]); k += 6; }
+        else if (op === O.curveTo2 || op === O.curveTo3) { cur = tp(c[k + 2], c[k + 3]); k += 4; }
+        else if (op === O.rectangle) {
+          const [x, y, w, h] = [c[k], c[k + 1], c[k + 2], c[k + 3]]; k += 4;
+          const a = tp(x, y); const b = tp(x + w, y + h);
+          const wPg = Math.abs(b[0] - a[0]);
+          if (wPg < 3) addSeg([(a[0] + b[0]) / 2, a[1]], [(a[0] + b[0]) / 2, b[1]]);
+          else if (Math.abs(b[1] - a[1]) > 3) { addSeg([a[0], a[1]], [a[0], b[1]]); addSeg([b[0], a[1]], [b[0], b[1]]); }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function detectFieldsAndAnnots(doc) {
+  const anchors = [];
+  const plain = [];
+  const stray = [];
+  const emptyFields = [];
+  const pages = doc.getPages();
+  const pageOfRef = new Map();
+  // map annotation refs to pages
+  pages.forEach((pg, pi) => {
+    const annots = pg.node.Annots();
+    if (!annots) return;
+    for (let i = 0; i < annots.size(); i++) {
+      const ref = annots.get(i);
+      if (ref && ref.toString) pageOfRef.set(ref.toString(), pi);
+    }
+  });
+
+  // form fields
+  let form = null;
+  try { form = doc.getForm(); } catch (e) { form = null; }
+  if (form) {
+    for (const field of form.getFields()) {
+      if (!(field instanceof PDFTextField)) continue;
+      let val = '';
+      try { val = field.getText() || ''; } catch (e) { val = ''; }
+      const found = parseAnchors(val);
+      for (const s of strayAnchors(val)) stray.push(s);
+      if (!found.length) {
+        if (!val.trim()) emptyFields.push(field.getName());
+        else plain.push(val);
+        continue;
+      }
+      const rest = val.replace(ANCHOR_RE, ' ').trim();
+      if (rest) plain.push(rest);
+      const widgets = field.acroField.getWidgets();
+      let daSize = parseDA(field.acroField.getDefaultAppearance());
+      widgets.forEach((wdg, wi) => {
+        const r = wdg.getRectangle();
+        let pi = 0;
+        try {
+          const pg = form.findWidgetPage(wdg);
+          pi = pages.indexOf(pg);
+        } catch (e) { pi = 0; }
+        for (const a of found) {
+          anchors.push({
+            ...a, source: 'field', fieldName: field.getName(), widget: wi, page: Math.max(0, pi),
+            x: r.x, y: r.y, w: r.width, h: r.height, size: daSize || Math.min(11, r.height * 0.7), fieldValue: val,
+          });
+        }
+      });
+    }
+  }
+
+  // FreeText annotations (Edge, Firefox, Acrobat Reader, macOS Preview)
+  pages.forEach((pg, pi) => {
+    const annots = pg.node.Annots();
+    if (!annots) return;
+    for (let i = 0; i < annots.size(); i++) {
+      const ref = annots.get(i);
+      const dict = doc.context.lookup(ref);
+      if (!(dict instanceof PDFDict)) continue;
+      const sub = dict.get(PDFName.of('Subtype'));
+      if (!sub || sub.toString() !== '/FreeText') continue;
+      let text = decodeText(dict.lookup(PDFName.of('Contents')));
+      if (!text) {
+        const rc = decodeText(dict.lookup(PDFName.of('RC')));
+        text = rc.replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+      }
+      const found = parseAnchors(text);
+      for (const s of strayAnchors(text)) stray.push({ ...s, page: pi });
+      if (!found.length) { if (text.trim()) plain.push(text); continue; }
+      const rest = text.replace(ANCHOR_RE, ' ').trim();
+      if (rest) plain.push(rest);
+      const rectArr = dict.lookup(PDFName.of('Rect'));
+      const nums = rectArr instanceof PDFArray ? rectArr.asArray().map((n) => (n instanceof PDFNumber ? n.asNumber() : 0)) : [0, 0, 0, 0];
+      const [x1, y1, x2, y2] = [Math.min(nums[0], nums[2]), Math.min(nums[1], nums[3]), Math.max(nums[0], nums[2]), Math.max(nums[1], nums[3])];
+      const da = decodeText(dict.lookup(PDFName.of('DA'))) || '';
+      const size = parseDA(da) || 11;
+      for (const a of found) {
+        anchors.push({
+          ...a, source: 'annot', annotRef: ref.toString(), page: pi, x: x1, y: y1, w: x2 - x1, h: y2 - y1,
+          size, annotText: text,
+        });
+      }
+    }
+  });
+  return { anchors, plain, stray, emptyFields };
+}
+
+// ---------------------------------------------------------------------------
+// Values
+// ---------------------------------------------------------------------------
+function valueFor(key, ctx) {
+  const def = ANCHORS[key];
+  const r = ctx.record; const s = ctx.settings; const p = ctx.profile || {};
+  if (def.special === 'today') return { text: fmtDate(ctx.today) };
+  if (def.special === 'stamp') return s.stampDataUrl ? { image: true } : { missing: 'staff' };
+  if (def.field === '__full') {
+    const t = `${(r.firstName || '').trim()} ${(r.lastName || '').trim()}`.trim();
+    return t ? { text: t } : { missing: 'student' };
+  }
+  if (def.field) {
+    const v = r[def.field];
+    if (def.date) return v ? { text: fmtDate(v), iso: v } : { missing: 'student' };
+    return v && String(v).trim() ? { text: String(v).trim() } : { missing: 'student' };
+  }
+  if (def.setting) { const v = s[def.setting]; return v && String(v).trim() ? { text: String(v).trim() } : { missing: 'staff' }; }
+  if (def.profile) { const v = p[def.profile]; return v && String(v).trim() ? { text: String(v).trim() } : { missing: 'staff' }; }
+  return { missing: 'staff' };
+}
+
+// ---------------------------------------------------------------------------
+// Digital signature (PKCS#7 detached, SHA-256) with a .p12 / .pfx certificate
+// ---------------------------------------------------------------------------
+const latin1 = (bytes) => { let out = ''; const CH = 0x8000; for (let i = 0; i < bytes.length; i += CH) out += String.fromCharCode.apply(null, bytes.subarray(i, i + CH)); return out; };
+
+/** Read a .p12 / .pfx file. Throws with a readable message. */
+export function readCertificate(p12Bytes, passphrase) {
+  let p12;
+  try {
+    p12 = forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(latin1(p12Bytes)), false, passphrase);
+  } catch (e) {
+    throw new Error(/mac|password|decrypt|invalid/i.test(e.message) ? 'Wrong password, or the file is not a valid .p12/.pfx certificate.' : 'Cannot read the certificate file: ' + e.message);
+  }
+  const keys = (p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag] || [])
+    .concat(p12.getBags({ bagType: forge.pki.oids.keyBag })[forge.pki.oids.keyBag] || []);
+  const certs = (p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || []).map((b) => b.cert).filter(Boolean);
+  if (!keys.length || !keys[0].key) throw new Error('The certificate file contains no private key.');
+  if (!certs.length) throw new Error('The certificate file contains no certificate.');
+  // the signing certificate is the one that matches the private key
+  const key = keys[0].key;
+  const cert = certs.find((c) => c.publicKey && c.publicKey.n && key.n && c.publicKey.n.equals(key.n)) || certs[0];
+  const field = (attrs, name) => { const f = attrs.getField(name); return f ? f.value : ''; };
+  return {
+    name: field(cert.subject, 'CN') || field(cert.subject, 'O') || 'Unknown',
+    email: field(cert.subject, 'E') || (cert.subject.attributes.find((a) => a.name === 'emailAddress') || {}).value || '',
+    issuer: field(cert.issuer, 'CN') || field(cert.issuer, 'O') || '',
+    notBefore: cert.validity.notBefore, notAfter: cert.validity.notAfter,
+    selfSigned: cert.isIssuer(cert),
+    chainLength: certs.length,
+  };
+}
+
+function addSignaturePlaceholder(doc, meta) {
+  const byteRange = PDFArray.withContext(doc.context);
+  byteRange.push(PDFNumber.of(0));
+  for (let i = 0; i < 3; i++) byteRange.push(PDFName.of('**********'));
+  const str = (t) => ([...t].some((c) => c.charCodeAt(0) > 127) ? PDFHexString.fromText(t) : PDFString.of(t));
+  const sigDict = doc.context.obj({
+    Type: 'Sig', Filter: 'Adobe.PPKLite', SubFilter: 'adbe.pkcs7.detached', ByteRange: byteRange,
+    Contents: PDFHexString.of('0'.repeat(meta.signatureLength * 2)),
+    Reason: str(meta.reason), M: PDFString.fromDate(meta.time), ContactInfo: str(meta.contact || ''),
+    Name: str(meta.name || ''), Location: str(meta.location || ''),
+    Prop_Build: { Filter: { Name: 'Adobe.PPKLite' }, App: { Name: 'Exchange Confirmation Tool' } },
+  });
+  const buf = new Uint8Array(sigDict.sizeInBytes());
+  sigDict.copyBytesInto(buf, 0);
+  const sigRef = doc.context.register(PDFInvalidObject.of(buf));
+  const page = doc.getPages()[0];
+  const ap = doc.context.formXObject([], { BBox: [0, 0, 0, 0], Resources: {} });
+  const widget = doc.context.register(doc.context.obj({
+    Type: 'Annot', Subtype: 'Widget', FT: 'Sig', Rect: [0, 0, 0, 0], V: sigRef,
+    T: PDFString.of(`Signature ${meta.time.toISOString().slice(0, 10)}`), F: 132, P: page.ref, AP: { N: doc.context.register(ap) },
+  }));
+  let annots = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+  if (!annots) { annots = doc.context.obj([]); page.node.set(PDFName.of('Annots'), annots); }
+  annots.push(widget);
+  let acro = doc.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict);
+  if (!acro) { acro = doc.context.obj({ Fields: [] }); doc.catalog.set(PDFName.of('AcroForm'), doc.context.register(acro)); }
+  acro.set(PDFName.of('SigFlags'), PDFNumber.of(3));
+  let fields = acro.lookupMaybe(PDFName.of('Fields'), PDFArray);
+  if (!fields) { fields = doc.context.obj([]); acro.set(PDFName.of('Fields'), fields); }
+  fields.push(widget);
+}
+
+/** Remove existing signature fields (before a new full signature). Returns how many were removed. */
+function removeSignatures(doc) {
+  let n = 0;
+  const isSig = (d) => d instanceof PDFDict && (String(d.get(PDFName.of('FT'))) === '/Sig' || (d.lookupMaybe(PDFName.of('Parent'), PDFDict) && String(d.lookupMaybe(PDFName.of('Parent'), PDFDict).get(PDFName.of('FT'))) === '/Sig'));
+  for (const page of doc.getPages()) {
+    const annots = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+    if (!annots) continue;
+    for (let i = annots.size() - 1; i >= 0; i--) if (isSig(doc.context.lookup(annots.get(i)))) { annots.remove(i); n++; }
+  }
+  const acro = doc.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict);
+  if (acro) {
+    const fields = acro.lookupMaybe(PDFName.of('Fields'), PDFArray);
+    if (fields) for (let i = fields.size() - 1; i >= 0; i--) if (isSig(doc.context.lookup(fields.get(i)))) fields.remove(i);
+    acro.delete(PDFName.of('SigFlags'));
+  }
+  doc.catalog.delete(PDFName.of('Perms'));
+  return n;
+}
+
+/**
+ * Check the last signature of a PDF: is the signed byte range unchanged, and does it cover the whole file?
+ * (Integrity only. Trust in the certificate is not checked.)
+ */
+export async function checkSignatureIntegrity(bytes) {
+  const s = latin1(bytes);
+  const re = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g;
+  let m; let last = null;
+  while ((m = re.exec(s))) last = m.slice(1).map(Number);
+  if (!last) return { signed: false };
+  const [a, b, c, d] = last;
+  if (a !== 0 || c + d > bytes.length || b > c) return { signed: true, ok: false, why: 'invalid byte range' };
+  const coversAll = c + d === bytes.length;
+  let hex = s.slice(b + 1, c - 1).replace(/[^0-9a-fA-F]/g, '');
+  let digest = null;
+  try {
+    const asn = forge.asn1.fromDer(forge.util.hexToBytes(hex), { strict: false, parseAllBytes: false });
+    const OID = forge.asn1.oidToDer('1.2.840.113549.1.9.4').getBytes();
+    const find = (node) => {
+      if (!node || !Array.isArray(node.value)) return null;
+      const v = node.value;
+      if (v.length === 2 && v[0].type === forge.asn1.Type.OID && v[0].value === OID) return v[1].value[0].value;
+      for (const ch of v) { const r = find(ch); if (r) return r; }
+      return null;
+    };
+    digest = find(asn);
+  } catch (e) { return { signed: true, ok: false, why: 'unreadable signature' }; }
+  if (!digest) return { signed: true, ok: false, why: 'no message digest' };
+  const data = new Uint8Array(b + d);
+  data.set(bytes.subarray(0, b), 0);
+  data.set(bytes.subarray(c, c + d), b);
+  const h = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', data));
+  const ok = latin1(h) === digest;
+  return { signed: true, ok, coversAll, why: ok ? (coversAll ? '' : 'changes after signing') : 'content changed' };
+}
+
+// ---------------------------------------------------------------------------
+// Main entry: check and fill one document
+// ---------------------------------------------------------------------------
+/**
+ * @param {Uint8Array} bytes  input PDF
+ * @param {object} record    data from the web form (ISO dates)
+ * @param {object} settings  host data, stamp, password, profiles
+ * @param {object} env       { pdfjsLib, fontkit, fontBytes, measure, today }
+ */
+export async function processDocument(bytes, record, settings, env) {
+  const res = { status: 'ok', reasons: [], warnings: [], staffErrors: [], marks: [], output: null, phase: '', anchors: [] };
+  const today = env.today;
+  const profile = (settings.profiles || [])[settings.activeProfile || 0] || {};
+  const ctx = { record, settings, profile, today };
+
+  // 1. Open the PDF
+  let doc;
+  let wasEncrypted = false;
+  try {
+    doc = await PDFDocument.load(bytes, { updateMetadata: false });
+    if (doc.isEncrypted) throw new Error('encrypted');
+  } catch (e) {
+    doc = null;
+    wasEncrypted = true;
+    for (const pw of ['', settings.ownerPassword].filter((x) => x !== undefined)) {
+      try { doc = await PDFDocument.load(bytes, { password: pw, updateMetadata: false }); break; } catch (e2) { doc = null; }
+    }
+    if (!doc) {
+      res.status = 'rejected';
+      res.reasons.push('We cannot open your PDF. It is damaged or protected with a password. Please upload a PDF without password protection.');
+      return res;
+    }
+  }
+  doc.registerFontkit(env.fontkit);
+
+  // 2. Pending anchors from an earlier arrival-only run (phase 2)
+  if (wasEncrypted) {
+    // pdf-lib does not decrypt the strings of the Info dictionary: start a clean one
+    const info = doc.getInfoDict();
+    for (const k of info.keys()) info.delete(k);
+  }
+  const toolData = readToolData(doc) || {};
+  const pending = toolData.pending || null;
+  const done = toolData.done || null;
+  const prevSig = await checkSignatureIntegrity(bytes);
+  if (prevSig.signed && pending && (!prevSig.ok || !prevSig.coversAll)) {
+    res.status = 'rejected';
+    res.reasons.push('The PDF was changed after we signed the arrival part. Please upload exactly the PDF that we sent you, without any changes.');
+    return res;
+  }
+  if (prevSig.signed && removeSignatures(doc)) {
+    res.warnings.push(pending ? 'The digital signature of the arrival part is replaced by one new signature for the whole document.' : 'The uploaded PDF already had a digital signature. It was removed.');
+  }
+  if (done && !pending) {
+    res.status = 'error';
+    res.staffErrors.push(`This PDF was already completed by the tool on ${fmtDate(done.on)}. Nothing to do.`);
+    return res;
+  }
+
+  // 3. Detect anchors
+  let textRes;
+  try {
+    textRes = await extractPageText(env.pdfjsLib, bytes, env.measure, settings.ownerPassword || '');
+  } catch (e) {
+    try { textRes = await extractPageText(env.pdfjsLib, bytes, env.measure, ''); } catch (e2) { textRes = { anchors: [], plain: [], stray: [] }; }
+  }
+  const fa = detectFieldsAndAnnots(doc);
+  let anchors = [...textRes.anchors, ...fa.anchors];
+  const plainText = [...textRes.plain, ...fa.plain].join('\n');
+  const stray = [...(textRes.stray || []), ...fa.stray];
+  res.anchors = anchors.map((a) => ({ key: a.key, raw: a.raw, mods: a.mods, page: a.page + 1, source: a.source }));
+
+  const reject = (msg) => { res.reasons.push(msg); };
+
+  // 4. Syntax checks
+  const unknown = anchors.filter((a) => !ANCHORS[a.key]);
+  for (const a of unknown) reject(`Unknown anchor ${a.raw} (page ${a.page + 1}). Please check the spelling. Allowed anchors are listed on the web form page.`);
+  for (const a of anchors) {
+    const bad = a.mods.filter((m) => !MODIFIERS.includes(m));
+    if (bad.length) reject(`Unknown option ":${bad.join(':')}" in ${a.raw} (page ${a.page + 1}). Allowed options are :FILLED, :ARR and :DEP.`);
+    a.filled = a.mods.includes('FILLED');
+    a.tag = a.mods.includes('ARR') ? 'ARR' : (a.mods.includes('DEP') ? 'DEP' : '');
+  }
+  for (const s of stray) {
+    if (s.known) reject(`Incomplete anchor "${s.token}"${s.page !== undefined ? ` (page ${s.page + 1})` : ''}. Every anchor needs a # at the start and at the end, for example #LASTNAME#.`);
+    else res.warnings.push(`Text "${s.token}" looks like an anchor but is not one. Please check.`);
+  }
+  anchors = anchors.filter((a) => ANCHORS[a.key]);
+
+  const has = (key, pred = () => true) => anchors.some((a) => a.key === key && pred(a));
+  const open = (a) => !a.filled;
+
+  // 5. Decide the mode
+  let mode = record.requestType || '';
+  const notes = [];
+  if (pending) {
+    mode = 'phase2';
+  } else {
+    if (!anchors.length) {
+      res.status = 'rejected';
+      reject('We found no anchors in your PDF. Please type the anchors (for example #LASTNAME#) into the form digitally. Handwritten anchors do not work.');
+      return res;
+    }
+    if (!mode) {
+      mode = record.departure ? (record.arrival ? 'both' : 'departure') : 'arrival';
+      res.warnings.push(`No request type in the data. The tool assumed "${mode}".`);
+    }
+  }
+  const stampArr = has('STAMP', (a) => a.tag === 'ARR');
+  const stampDep = has('STAMP', (a) => a.tag === 'DEP');
+  const split = stampArr && stampDep;
+  if ((stampArr || stampDep) && !split) {
+    reject('You used :ARR or :DEP on #STAMP#, but the document needs both #STAMP:ARR# (arrival part) and #STAMP:DEP# (departure part). If your form has only one signature field, use #STAMP# without an option.');
+  }
+
+  if (mode === 'arrival' && (split || has('DEPARTURE', (a) => open(a) && a.tag === 'DEP'))) {
+    mode = 'both';
+    notes.push('Document has an arrival part and a departure part. Processed as "arrival and departure".');
+  }
+  if (mode === 'arrival' && has('DEPARTURE', open)) {
+    reject('Your document contains #DEPARTURE#, but you requested a confirmation of arrival. We cannot confirm a departure date in the future. For an expected end date, use #EXPDEPARTURE#. If the form also has a departure part with its own signature field, mark the parts with :ARR and :DEP.');
+  }
+
+  // run = which anchors we fill now. 'all' or 'arrival' (phase 1)
+  let run = 'all';
+  if (mode === 'both') {
+    const depReady = record.departure && record.departure <= today;
+    if (depReady) run = 'all';
+    else if (split) run = 'arrival';
+    else {
+      reject('Your document has only one signature field for the whole stay (arrival and departure). We can sign it only on or after your last academic activity. Please submit it again then, as a confirmation of departure. If the form has separate signature fields for arrival and departure, mark them with #STAMP:ARR# and #STAMP:DEP#.');
+    }
+  }
+
+  // 6. Required anchors (not in phase 2: they were checked in phase 1)
+  if (mode !== 'phase2') {
+    const missing = [];
+    if (!has('FULLNAME') && !(has('FIRSTNAME') && has('LASTNAME'))) missing.push('your name (#FULLNAME#, or #FIRSTNAME# and #LASTNAME#)');
+    if (!has('DATE')) missing.push('#DATE# (date of signature)');
+    if (!has('STAMP')) missing.push('#STAMP# (stamp and signature)');
+    if ((mode === 'arrival' || mode === 'both') && !has('ARRIVAL')) missing.push('#ARRIVAL#');
+    if ((mode === 'departure' || mode === 'both') && !has('DEPARTURE')) missing.push('#DEPARTURE#');
+    if (missing.length) reject(`Required anchors are missing: ${missing.join(', ')}.`);
+    if (split && !has('DATE', (a) => a.tag === 'ARR')) res.warnings.push('Split document without #DATE:ARR#. Check that the arrival part has a date.');
+    if (split && !has('DATE', (a) => a.tag === 'DEP')) res.warnings.push('Split document without #DATE:DEP#. Check that the departure part has a date.');
+  }
+
+  // 7. Which anchors to write now
+  const isDepOnly = (a) => a.tag === 'DEP' || (a.key === 'DEPARTURE' && !a.filled);
+  let toWrite; let toKeep = [];
+  if (mode === 'phase2') {
+    // only the stored anchors; the old anchors under the white boxes are ignored
+    toWrite = (pending.anchors || []).map((a) => ({ ...a, fromPending: true }));
+  } else if (run === 'arrival') {
+    toWrite = anchors.filter((a) => !isDepOnly(a));
+    toKeep = anchors.filter((a) => isDepOnly(a));
+  } else {
+    toWrite = anchors;
+  }
+
+  // 8. Values and date rules
+  const datesUsed = {};
+  for (const a of toWrite) {
+    if (a.filled) continue;
+    const v = valueFor(a.key, ctx);
+    a.value = v;
+    if (v.missing === 'student') {
+      reject(`Your document contains ${a.raw || '#' + a.key + '#'}, but the web form has no value for "${ANCHORS[a.key].label}". Please edit your entry and add it.`);
+    } else if (v.missing === 'staff') {
+      res.staffErrors.push(`Settings: no value for #${a.key}# (${ANCHORS[a.key].label}).`);
+    }
+    if (ANCHORS[a.key].date && v.iso) datesUsed[a.key] = v.iso;
+  }
+  if (datesUsed.ARRIVAL && datesUsed.ARRIVAL > today) reject(`Your arrival date (${fmtDate(datesUsed.ARRIVAL)}) is in the future. We sign only on or after the day of your first academic activity.`);
+  if (datesUsed.DEPARTURE && datesUsed.DEPARTURE > today && !res.reasons.some((x) => x.includes('only one signature field'))) reject(`Your departure date (${fmtDate(datesUsed.DEPARTURE)}) is in the future. We sign only on or after the day of your last academic activity.`);
+  if (record.arrival && record.departure && record.departure < record.arrival) reject('Your departure date is before your arrival date. Please correct your entry.');
+  if (settings.earliestDate && datesUsed.ARRIVAL && datesUsed.ARRIVAL < settings.earliestDate) reject(`Your arrival date (${fmtDate(datesUsed.ARRIVAL)}) is before the start of the semester (${fmtDate(settings.earliestDate)}).`);
+  if (mode === 'phase2' && !record.departure) reject('Please enter your departure date in the web form.');
+
+  // 9. Duplicate check: value already in the document but anchor without :FILLED
+  for (const key of ['LASTNAME', 'FULLNAME', 'HOMEUNI', 'STUDENTID', 'HOMEID']) {
+    const a = toWrite.find((x) => x.key === key && !x.filled && x.value && x.value.text);
+    if (!a) continue;
+    const needle = norm(key === 'FULLNAME' ? record.lastName : a.value.text);
+    if (needle.length >= 3 && norm(plainText).includes(needle)) {
+      res.warnings.push(`"${key === 'FULLNAME' ? record.lastName : a.value.text}" already appears in the document, and #${key}# has no :FILLED. It may now appear twice. Please check.`);
+    }
+  }
+  if (fa.emptyFields.length) res.warnings.push(`The PDF has ${fa.emptyFields.length} empty form field(s) without anchor: ${fa.emptyFields.slice(0, 6).join(', ')}${fa.emptyFields.length > 6 ? ' …' : ''}. Please check if something is missing.`);
+  if (notes.length) res.warnings.push(...notes);
+
+  if (res.reasons.length) { res.status = 'rejected'; return res; }
+  if (res.staffErrors.length) { res.status = 'error'; return res; }
+
+  // 10. Write
+  const font = await doc.embedFont(env.fontBytes, { subset: true });
+  const fkFont = env.fontkit.create(env.fontBytes);
+  let stampImg = null;
+  if (toWrite.some((a) => a.key === 'STAMP' && !a.filled)) {
+    const b64 = settings.stampDataUrl.split(',')[1];
+    const imgBytes = Uint8Array.from(atobPoly(b64), (c) => c.charCodeAt(0));
+    stampImg = settings.stampDataUrl.startsWith('data:image/png') ? await doc.embedPng(imgBytes) : await doc.embedJpg(imgBytes);
+  }
+  const pages = doc.getPages();
+  const black = rgb(0, 0, 0);
+
+  const checkGlyphs = (t) => {
+    for (const ch of t) {
+      if (ch.trim() && !fkFont.hasGlyphForCodePoint(ch.codePointAt(0))) {
+        res.warnings.push(`The character "${ch}" in "${t}" is not in the embedded font. Please check the output.`);
+        return;
+      }
+    }
+  };
+
+  const stampJobs = [];
+  const drawStamp = (page, ax, ay, boxH, size, pageIndex) => { stampJobs.push({ page, ax, ay, boxH, size, pageIndex }); };
+  const drawStampNow = ({ page, ax, ay, boxH, size, pageIndex }) => {
+    const wPt = (Number(settings.stampWidthMm) || 40) * 72 / 25.4;
+    const sc = wPt / stampImg.width;
+    const hPt = stampImg.height * sc;
+    let x = ax;
+    const ppSize = Math.max(8, Math.min(12, size || 10));
+    if (profile.pp) {
+      const t = 'p.p.';
+      page.drawText(t, { x, y: ay + (boxH ? boxH / 2 - ppSize / 3 : 0), size: ppSize, font, color: black });
+      res.marks.push({ page: pageIndex, x, y: ay, w: font.widthOfTextAtSize(t, ppSize), h: ppSize, label: 'p.p.' });
+      x += font.widthOfTextAtSize(t, ppSize) + 4;
+    }
+    const { width: pw, height: ph } = page.getSize();
+    const mb = page.getMediaBox();
+    x = Math.min(Math.max(x, mb.x + 5), mb.x + pw - wPt - 5);
+    const clampY = (v) => Math.min(Math.max(v, mb.y + 5), mb.y + ph - hPt - 5);
+    let y;
+    if (boxH) {
+      y = clampY(ay + boxH / 2 - hPt / 2);
+    } else {
+      // free position: choose the variant that covers the least other text
+      const sz = size || 10;
+      const cands = [ay + sz * 0.35 - hPt / 2, ay - hPt * 0.2, ay + sz * 1.1 - hPt, ay - hPt * 0.6, ay + sz * 1.6 - hPt].map(clampY);
+      const others = ((textRes.boxes || [])[pageIndex] || [])
+        .concat(res.marks.filter((m) => m.page === pageIndex && m.label !== 'STAMP' && m.label !== 'p.p.'));
+      const overlap = (yy) => others.reduce((acc, b) => {
+        const ox = Math.min(x + wPt, b.x + b.w) - Math.max(x, b.x);
+        const oy = Math.min(yy + hPt, b.y + b.h) - Math.max(yy, b.y);
+        return acc + (ox > 0 && oy > 0 ? ox * oy : 0);
+      }, 0);
+      let best = cands[0]; let bestScore = overlap(best);
+      for (const c of cands.slice(1)) { const sc2 = overlap(c); if (sc2 < bestScore - 1) { best = c; bestScore = sc2; } }
+      y = best;
+    }
+    page.drawImage(stampImg, { x, y, width: wPt, height: hPt });
+    res.marks.push({ page: pageIndex, x, y, w: wPt, h: hPt, label: 'STAMP' });
+  };
+
+  const fitText = (t, size, avail) => {
+    let s = size;
+    const w = font.widthOfTextAtSize(t, s);
+    if (w > avail && avail > 0) s = Math.max(6, (s * avail) / w);
+    if (font.widthOfTextAtSize(t, s) > avail + 1) res.warnings.push(`"${t}" may be too long for its place. Please check.`);
+    return s;
+  };
+
+  const pendingOut = [];
+
+  // 10a. page text anchors (and pending anchors from phase 1)
+  // Anchors on one line that are only separated by spaces or punctuation ("#PLACE#, #DATE#")
+  // are written as one text, so a long value does not have to fit into the width of its anchor.
+  const textAnchors = toWrite.filter((x) => x.source === 'text' && !x.fromPending);
+  for (const a of textAnchors) {
+    pages[a.page].drawRectangle({ x: a.x - 0.6, y: a.y - a.size * 0.04, width: a.w + 1.2, height: a.size * 0.86, color: rgb(1, 1, 1) });
+  }
+  const runs = [];
+  const byLine = new Map();
+  for (const a of textAnchors.filter((x) => !x.filled && x.key !== 'STAMP')) {
+    if (!byLine.has(a.line)) byLine.set(a.line, []);
+    byLine.get(a.line).push(a);
+  }
+  for (const list of byLine.values()) {
+    list.sort((p, q) => p.start - q.start);
+    let run = [list[0]];
+    for (let i = 1; i < list.length; i++) {
+      const prev = run[run.length - 1]; const cur = list[i];
+      const between = cur.lineStr.slice(prev.end, cur.start);
+      if (/^[\s,;:.\/\-–]{0,4}$/.test(between)) run.push(cur); else { runs.push(run); run = [cur]; }
+    }
+    runs.push(run);
+  }
+  for (const run of runs) {
+    const first = run[0]; const last = run[run.length - 1];
+    const page = pages[first.page];
+    let t = '';
+    run.forEach((a, i) => { if (i > 0) t += run[i - 1].lineStr.slice(run[i - 1].end, a.start); t += a.value.text; });
+    let right = last.right;
+    if (last.trail) {
+      page.drawRectangle({ x: last.x + last.w, y: last.y - last.size * 0.04, width: last.trailEnd - last.x - last.w + 0.8, height: last.size * 0.86, color: rgb(1, 1, 1) });
+      t += last.trail;
+      right = last.rightAfterTrail;
+    }
+    checkGlyphs(t);
+    const size = fitText(t, first.size, right - first.x - 2);
+    page.drawText(t, { x: first.x, y: first.y, size, font, color: black });
+    res.marks.push({ page: first.page, x: first.x, y: first.y - size * 0.2, w: font.widthOfTextAtSize(t, size), h: size * 1.1, label: run.map((a) => a.key).join('+') });
+  }
+  for (const a of textAnchors.filter((x) => !x.filled && x.key === 'STAMP')) drawStamp(pages[a.page], a.x, a.y, 0, a.size, a.page);
+
+  // pending anchors from phase 1
+  for (const a of toWrite.filter((x) => x.fromPending)) {
+    const page = pages[a.page];
+    if (!page || a.filled) continue;
+    if (a.key === 'STAMP') { drawStamp(page, a.x, a.y, a.h || 0, a.size, a.page); continue; }
+    const t = a.value.text;
+    checkGlyphs(t);
+    if (a.h) { // pending anchor from a field or annotation: box
+      const size = fitText(t, Math.min(a.size || 10, a.h * 0.8 || 10), a.w - 4);
+      const y = a.boxTop ? a.y + a.h - size * 1.05 : a.y + (a.h - size) / 2 + size * 0.2;
+      page.drawText(t, { x: a.x + 2, y, size, font, color: black });
+      res.marks.push({ page: a.page, x: a.x + 2, y, w: font.widthOfTextAtSize(t, size), h: size, label: a.key });
+    } else {
+      const size = fitText(t, a.size, a.right - a.x - 2);
+      page.drawText(t, { x: a.x, y: a.y, size, font, color: black });
+      res.marks.push({ page: a.page, x: a.x, y: a.y - size * 0.2, w: font.widthOfTextAtSize(t, size), h: size * 1.1, label: a.key });
+    }
+  }
+  for (const a of toKeep.filter((x) => x.source === 'text')) {
+    const page = pages[a.page];
+    page.drawRectangle({ x: a.x - 0.6, y: a.y - a.size * 0.04, width: a.w + 1.2, height: a.size * 0.86, color: rgb(1, 1, 1) });
+    pendingOut.push({ key: a.key, mods: a.mods, tag: a.tag, filled: a.filled, source: 'text', page: a.page, x: a.x, y: a.y, w: a.w, size: a.size, right: a.right });
+    if (a.trail) res.warnings.push(`"${a.trail}" after ${a.raw} stays in place. Please check the departure part later.`);
+  }
+
+  // 10b. annotations: rewrite the text without anchors, then remove the annotation
+  const annotGroups = new Map();
+  for (const a of [...toWrite, ...toKeep].filter((x) => x.source === 'annot' && !x.fromPending)) {
+    if (!annotGroups.has(a.annotRef)) annotGroups.set(a.annotRef, []);
+    annotGroups.get(a.annotRef).push(a);
+  }
+  for (const [ref, list] of annotGroups) {
+    const a0 = list[0];
+    const page = pages[a0.page];
+    let text = a0.annotText;
+    let stampHere = false;
+    const keepHere = [];
+    // replace each anchor in the text
+    text = text.replace(ANCHOR_RE, (raw) => {
+      const p = parseAnchors(raw)[0];
+      const a = list.find((x) => x.raw === raw && !x.used) || list.find((x) => x.raw === raw);
+      if (a) a.used = true;
+      if (!a || !ANCHORS[p.key]) return raw;
+      if (toKeep.includes(a)) { keepHere.push(a); return ''; }
+      if (a.filled) return '';
+      if (a.key === 'STAMP') { stampHere = true; return ''; }
+      return a.value.text;
+    });
+    // remove the annotation
+    const annots = page.node.Annots();
+    for (let i = 0; i < annots.size(); i++) {
+      if (annots.get(i).toString() === ref) { annots.remove(i); break; }
+    }
+    const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim());
+    const size = a0.size;
+    lines.forEach((line, li) => {
+      if (!line) return;
+      checkGlyphs(line);
+      const s = fitText(line, size, page.getMediaBox().x + page.getWidth() - 30 - a0.x);
+      const y = a0.y + a0.h - s * 1.05 - li * size * 1.2;
+      page.drawText(line, { x: a0.x + 2, y, size: s, font, color: black });
+      res.marks.push({ page: a0.page, x: a0.x + 2, y, w: font.widthOfTextAtSize(line, s), h: s, label: list.map((x) => x.key).join('+') });
+    });
+    if (stampHere) drawStamp(page, a0.x, a0.y, a0.h, size, a0.page);
+    for (const k of keepHere) pendingOut.push({ key: k.key, mods: k.mods, tag: k.tag, source: 'box', boxTop: true, page: k.page, x: k.x, y: k.y, w: k.w, h: k.h, size: k.size });
+  }
+
+  // 10c. form fields: replace anchors inside the field value
+  let form = null;
+  try { form = doc.getForm(); } catch (e) { form = null; }
+  const fieldGroups = new Map();
+  for (const a of [...toWrite, ...toKeep].filter((x) => x.source === 'field' && !x.fromPending)) {
+    if (a.widget !== 0) { // stamps need every widget; text is set once per field
+      if (a.key === 'STAMP' && !a.filled && toWrite.includes(a)) drawStamp(pages[a.page], a.x, a.y, a.h, a.size, a.page);
+      if (toKeep.includes(a)) pendingOut.push({ key: a.key, mods: a.mods, tag: a.tag, source: 'box', page: a.page, x: a.x, y: a.y, w: a.w, h: a.h, size: a.size });
+      continue;
+    }
+    if (!fieldGroups.has(a.fieldName)) fieldGroups.set(a.fieldName, []);
+    fieldGroups.get(a.fieldName).push(a);
+  }
+  for (const [name, list] of fieldGroups) {
+    const field = form.getTextField(name);
+    const a0 = list[0];
+    let val = a0.fieldValue.replace(ANCHOR_RE, (raw) => {
+      const a = list.find((x) => x.raw === raw && !x.used) || list.find((x) => x.raw === raw);
+      if (a) a.used = true;
+      if (!a) return raw;
+      if (toKeep.includes(a)) {
+        pendingOut.push({ key: a.key, mods: a.mods, tag: a.tag, source: 'box', page: a.page, x: a.x, y: a.y, w: a.w, h: a.h, size: a.size });
+        return '';
+      }
+      if (a.filled) return '';
+      if (a.key === 'STAMP') { drawStamp(pages[a.page], a.x, a.y, a.h, a.size, a.page); return ''; }
+      return a.value.text;
+    }).replace(/\s{2,}/g, ' ').trim();
+    checkGlyphs(val);
+    try {
+      const max = field.getMaxLength();
+      if (max && val.length > max) { field.setMaxLength(undefined); res.warnings.push(`Field "${name}" was too short for "${val}". Limit removed.`); }
+      field.setText(val);
+      if (a0.size && val) {
+        const w = font.widthOfTextAtSize(val, a0.size);
+        if (w > a0.w - 4) field.setFontSize(Math.max(6, (a0.size * (a0.w - 4)) / w));
+      }
+    } catch (e) {
+      res.warnings.push(`Could not write into field "${name}": ${e.message}`);
+    }
+    if (val) res.marks.push({ page: a0.page, x: a0.x, y: a0.y, w: a0.w, h: a0.h, label: list.map((x) => x.key).join('+') });
+  }
+
+  // 11. Flatten form, store metadata, lock
+  if (form) {
+    try { form.updateFieldAppearances(font); } catch (e) { res.warnings.push('Could not update form field appearance: ' + e.message); }
+    try { form.flatten({ updateFieldAppearances: false }); } catch (e) { res.warnings.push('Could not flatten the form fields: ' + e.message); }
+  }
+  for (const job of stampJobs) drawStampNow(job);
+
+  const history = (toolData.history || []).concat([{ tool: TOOL_VERSION, on: today }]);
+  if (pendingOut.length) {
+    res.phase = 'arrival-done';
+    writeToolData(doc, { v: 1, pending: { anchors: pendingOut }, history });
+  } else {
+    res.phase = mode === 'phase2' ? 'departure-done' : 'done';
+    writeToolData(doc, { v: 1, done: { on: today }, history });
+  }
+  doc.setProducer(`Exchange Confirmation Tool ${TOOL_VERSION}`);
+
+  if (env.signer) {
+    const time = env.signTime || new Date();
+    addSignaturePlaceholder(doc, {
+      signatureLength: 16384, time, name: env.signer.info.name,
+      reason: res.phase === 'arrival-done' ? 'Confirmation of arrival' : (mode === 'phase2' || record.requestType === 'departure' ? 'Confirmation of departure / stay' : (record.requestType === 'both' ? 'Confirmation of stay' : 'Confirmation of arrival')),
+      location: settings.place || '', contact: settings.contact || '',
+    });
+    const unsigned = await doc.save({ useObjectStreams: false });
+    const signer = new P12Signer(Buffer.from(env.signer.p12), { passphrase: env.signer.passphrase });
+    const sp = typeof signpdf.sign === 'function' ? signpdf : signpdf.default;
+    const signed = await sp.sign(Buffer.from(unsigned), signer, time);
+    res.output = new Uint8Array(signed.buffer, signed.byteOffset, signed.length);
+    res.signed = true;
+    res.status = res.warnings.length ? 'warning' : 'ok';
+    return res;
+  }
+  if (settings.lock !== false) {
+    if (!settings.ownerPassword) {
+      res.status = 'error';
+      res.staffErrors.push('Settings: no owner password set. The PDF cannot be locked.');
+      return res;
+    }
+    // the pdf-lib fork does not encrypt the strings of the Info dictionary correctly: leave it empty
+    const info = doc.getInfoDict();
+    for (const k of info.keys()) info.delete(k);
+    doc.encrypt({
+      ownerPassword: settings.ownerPassword,
+      userPassword: '',
+      permissions: {
+        printing: 'highResolution', modifying: false, copying: true, annotating: false,
+        fillingForms: false, contentAccessibility: true, documentAssembly: false,
+      },
+    });
+  }
+  res.output = await doc.save({ useObjectStreams: false });
+  res.status = res.warnings.length ? 'warning' : 'ok';
+  return res;
+}
+
+function atobPoly(b64) {
+  if (typeof atob === 'function') return atob(b64);
+  return Buffer.from(b64, 'base64').toString('binary');
+}
+
+export function outputName(record, phase) {
+  const TR = { 'Ł': 'L', 'ł': 'l', 'Ø': 'O', 'ø': 'o', 'Đ': 'D', 'đ': 'd', 'ß': 'ss', 'Æ': 'AE', 'æ': 'ae', 'Œ': 'OE', 'œ': 'oe', 'Þ': 'Th', 'þ': 'th', 'ı': 'i', 'Ħ': 'H', 'ħ': 'h' };
+  const clean = (s) => String(s || '').replace(/[ŁłØøĐđßÆæŒœÞþıĦħ]/g, (c) => TR[c]).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9-]+/g, '_').replace(/^_|_$/g, '');
+  const kind = phase === 'arrival-done' ? 'Arrival' : (record.requestType === 'arrival' ? 'Arrival' : (record.requestType === 'departure' ? 'Departure' : 'Stay'));
+  return `${clean(record.lastName) || 'Unknown'}_${clean(record.firstName)}_${kind}_signed.pdf`;
+}

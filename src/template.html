@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src blob: data:">
+<title>Exchange Confirmation Tool</title>
+<style>
+:root { --blue:#3070b3; --blue-d:#14519a; --ink:#1d2530; --muted:#667085; --line:#d9dee5; --bg:#f5f7fa; --ok:#1d7a46; --warn:#a15c00; --bad:#b42318; --err:#5b4a8a; --part:#1f5fa8; }
+* { box-sizing: border-box; }
+body { margin:0; font:14px/1.45 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+header { background:#fff; border-bottom:1px solid var(--line); padding:12px 24px; display:flex; gap:20px; align-items:center; flex-wrap:wrap; position:sticky; top:0; z-index:5; }
+header h1 { font-size:17px; margin:0; color:var(--blue-d); }
+header .tag { font-size:12px; color:var(--ok); background:#e8f5ee; border-radius:10px; padding:2px 9px; }
+header .grow { flex:1; }
+header label { font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:2px; }
+main { max-width:1500px; margin:0 auto; padding:20px 24px 60px; }
+.warnbar { color:var(--bad); font-weight:600; font-size:13px; }
+.steps { display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-bottom:16px; }
+.card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; }
+.card h2 { font-size:15px; margin:0 0 8px; }
+.card h2 .n { display:inline-block; width:22px; height:22px; border-radius:50%; background:var(--blue); color:#fff; text-align:center; font-size:13px; line-height:22px; margin-right:6px; }
+.dz { border:2px dashed #b8c3d1; border-radius:8px; padding:18px; text-align:center; color:var(--muted); cursor:pointer; background:#fafbfc; }
+.dz.over { border-color:var(--blue); background:#eef4fb; }
+.dz input { display:none; }
+details summary { cursor:pointer; color:var(--blue-d); margin-top:8px; font-size:13px; }
+.mapgrid, .formgrid { display:grid; grid-template-columns: 230px 1fr; gap:6px 12px; align-items:center; margin-top:8px; }
+.mapgrid label, .formgrid label { font-size:13px; color:#344054; }
+input[type=text], input[type=date], input[type=number], input[type=password], input:not([type]), select { font:inherit; padding:5px 8px; border:1px solid #c4ccd6; border-radius:5px; background:#fff; width:100%; max-width:520px; }
+input[type=checkbox] { width:auto; }
+button, .btnlike { font:inherit; padding:6px 12px; border:1px solid #c4ccd6; background:#fff; border-radius:5px; cursor:pointer; color:var(--ink); display:inline-block; }
+button:hover, .btnlike:hover { border-color:var(--blue); }
+button.primary { background:var(--blue); color:#fff; border-color:var(--blue); }
+button.primary:hover { background:var(--blue-d); }
+button:disabled { opacity:.5; cursor:wait; }
+button.link { border:none; background:none; color:var(--blue-d); padding:2px 4px; }
+button.danger { color:var(--bad); }
+.toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:6px 0 12px; }
+.toolbar .grow { flex:1; }
+#summary { color:var(--muted); font-size:13px; }
+table#entries { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+#entries th { text-align:left; font-size:12px; color:var(--muted); font-weight:600; background:#f0f3f7; padding:8px 10px; border-bottom:1px solid var(--line); }
+#entries td { padding:9px 10px; border-bottom:1px solid #edf0f4; vertical-align:top; }
+#entries tr.checked td { background:#f3faf6; }
+#entries td.empty { text-align:center; color:var(--muted); padding:26px; }
+.small { font-size:12px; } .muted { color:var(--muted); } .ok-text { color:var(--ok); font-weight:600; }
+.badge { display:inline-block; font-size:12px; font-weight:600; border-radius:10px; padding:2px 9px; white-space:nowrap; }
+.st-ok { background:#e3f4ea; color:var(--ok); } .st-warn { background:#fff3dc; color:var(--warn); } .st-bad { background:#fde8e6; color:var(--bad); }
+.st-err { background:#eeeaf7; color:var(--err); } .st-none { background:#eef0f3; color:var(--muted); } .st-busy { background:#e6effa; color:var(--part); } .st-part { background:#e6effa; color:var(--part); }
+.msgs { font-size:12px; max-width:520px; } .msgs > div { margin-bottom:4px; padding-left:8px; border-left:3px solid; }
+.m-bad { border-color:var(--bad) !important; color:#7a1a12; } .m-warn { border-color:#e0a030 !important; color:#6b4300; } .m-err { border-color:var(--err) !important; color:#3e3166; }
+.actions { display:flex; flex-wrap:wrap; gap:4px; } .actions button { padding:3px 8px; font-size:12px; }
+.file { font-size:12px; word-break:break-all; }
+#loose { margin:0 0 12px; } .loose-title { font-weight:600; font-size:13px; margin-bottom:6px; color:var(--warn); }
+.loose-item { display:flex; gap:8px; align-items:center; margin-bottom:4px; } .loose-item select { max-width:320px; }
+.dlg { border:none; border-radius:10px; padding:0; width:min(760px, 96vw); max-height:92vh; box-shadow:0 20px 60px rgba(0,0,0,.25); }
+.dlg.wide { width:min(1300px, 97vw); }
+.dlg::backdrop { background:rgba(20,30,45,.45); }
+.dlg-head { display:flex; justify-content:space-between; align-items:center; padding:12px 18px; border-bottom:1px solid var(--line); position:sticky; top:0; background:#fff; z-index:2; }
+.dlg-head h2 { margin:0; font-size:16px; }
+.dlg-body { padding:14px 18px; overflow:auto; max-height:calc(92vh - 120px); }
+.dlg-body h3 { font-size:14px; margin:16px 0 4px; color:var(--blue-d); }
+.dlg-foot { display:flex; gap:8px; padding:12px 18px; border-top:1px solid var(--line); background:#fafbfc; }
+.preview { display:flex; gap:18px; align-items:flex-start; }
+.pcol { flex:0 0 auto; } .pages { display:flex; flex-direction:column; gap:12px; margin-top:8px; }
+.pagewrap { position:relative; box-shadow:0 1px 4px rgba(0,0,0,.25); background:#fff; }
+.pagewrap canvas { display:block; }
+.mark { position:absolute; background:rgba(255,214,0,.28); outline:1.5px solid rgba(230,160,0,.9); pointer-events:auto; }
+.side { flex:1; min-width:280px; position:sticky; top:0; }
+.side h3 { margin-top:0; }
+table.kv { border-collapse:collapse; font-size:13px; width:100%; } table.kv th { text-align:left; color:var(--muted); font-weight:500; padding:3px 10px 3px 0; vertical-align:top; width:42%; } table.kv td { padding:3px 0; }
+.seg { display:inline-flex; } .seg button { border-radius:0; } .seg button:first-child { border-radius:5px 0 0 5px; } .seg button:last-child { border-radius:0 5px 5px 0; border-left:none; } .seg button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+table.prof { border-collapse:collapse; margin-bottom:6px; } table.prof th { font-size:12px; color:var(--muted); text-align:left; padding:2px 6px; } table.prof td { padding:2px 6px; } table.prof td.c { text-align:center; }
+.stampprev { display:block; max-height:90px; margin-top:6px; border:1px dashed var(--line); background:repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0/16px 16px; }
+.toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:#1d2530; color:#fff; padding:9px 16px; border-radius:6px; z-index:99; font-size:13px; }
+.sig { font-size:12px; border-radius:10px; padding:2px 9px; cursor:pointer; }
+.sig-on { background:#e3f4ea; color:#1d7a46; font-weight:600; } .sig-off { background:#eef0f3; color:#667085; } .sig-bad { background:#fde8e6; color:#b42318; font-weight:600; }
+footer { color:var(--muted); font-size:12px; margin-top:24px; }
+code { background:#f0f3f7; padding:0 4px; border-radius:3px; }
+@media (max-width: 900px) { .steps { grid-template-columns:1fr; } .preview { flex-direction:column; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Confirmation Tool <span class="muted small" id="version"></span></h1>
+  <span class="tag">Offline · no data leaves this computer</span>
+  <span class="sig sig-off" id="sigState" title="Digital signature"></span>
+  <span class="warnbar" id="setupWarn"></span>
+  <span class="grow"></span>
+  <label>Signing as<select id="profileSel"></select></label>
+  <label>Processing date<input type="date" id="procDate"></label>
+  <button id="btnAnchors">Anchors</button>
+  <button id="btnCert">Certificates</button>
+  <button id="btnSettings">Settings</button>
+</header>
+<main>
+  <div class="steps">
+    <section class="card">
+      <h2><span class="n">1</span>Web form export (CSV)</h2>
+      <div class="dz" id="dzCsv"><span class="dz-text">Drop the CSV export here, or click to choose</span><input type="file" id="inCsv" accept=".csv,.txt"></div>
+      <div class="small muted" id="csvInfo" style="margin-top:6px"></div>
+      <details id="mapDetails"><summary>Column mapping</summary><div id="mapping"></div></details>
+    </section>
+    <section class="card">
+      <h2><span class="n">2</span>Uploaded PDFs</h2>
+      <div class="dz" id="dzPdf"><span class="dz-text">Drop the PDFs here, or click to choose (several at once)</span><input type="file" id="inPdf" accept="application/pdf,.pdf" multiple></div>
+      <div class="small muted" style="margin-top:6px">PDFs are matched to entries by file name. Others can be assigned by hand.</div>
+    </section>
+  </div>
+  <div id="loose"></div>
+  <div class="toolbar">
+    <button class="primary" id="btnProcess">3 · Check and fill all</button>
+    <button id="btnAddManual">+ Entry by hand</button>
+    <span class="grow"></span>
+    <span id="summary"></span>
+    <label class="small"><input type="checkbox" id="onlyChecked" checked> only checked</label>
+    <button id="btnZip">Download finished PDFs (ZIP)</button>
+    <button id="btnCsv">Results (CSV)</button>
+  </div>
+  <table id="entries">
+    <thead><tr><th>Student</th><th>Request</th><th>Dates</th><th>PDF</th><th>Status</th><th>Messages</th><th>Actions</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <footer>
+    Prototype. The tool only reads the files you choose and keeps all data in this browser tab. Closing the tab deletes the entries. Settings (host data, stamp, profiles, owner password) are stored in this browser.
+    Embedded: pdf.js (Apache-2.0), pdf-lib fork @cantoo/pdf-lib (MIT), fontkit (MIT), fflate (MIT), @signpdf (MIT), node-forge (BSD-3/GPL-2), Liberation Sans font (SIL OFL 1.1).
+  </footer>
+</main>
+<script>window.__PDFJS_WORKER_B64 = "/*WORKER*/"; window.__FONT_B64 = "/*FONT*/";</script>
+<script type="module">/*BUNDLE*/</script>
+</body>
+</html>
