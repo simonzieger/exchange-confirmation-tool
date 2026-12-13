@@ -25,14 +25,20 @@ const cases = [
   ['both, arrival part only, no exam list needed', B, { ...base, departure: '', screenshot: '' }, 'ok', EX, '2026-12-10'],
   ['both, full, without exam list', B, { ...base, screenshot: '' }, 'rejected', EX],
   ['arrival only, no exam list needed', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', screenshot: '' }, 'ok', { ...EX, erasmus: 'D EX01' }],
-  ['departure after semester end -> warning', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', arrival: '2026-04-07', departure: '2026-10-15', semester: 'Summer semester', acadYear: '2025/26', screenshot: 'x.png' }, 'warning', { ...SEM }, '2026-12-10'],
+  ['summer: departure after 30.09. rejected', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', arrival: '2026-04-07', departure: '2026-10-01', semester: 'Summer semester', acadYear: '2025/26' }, 'rejected', { ...SEM }, '2026-12-10'],
+  ['summer: departure on 30.09. ok', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', arrival: '2026-04-07', departure: '2026-09-30', semester: 'Summer semester', acadYear: '2025/26' }, 'ok', { ...SEM }, '2026-12-10'],
+  ['winter: departure after 31.03. rejected', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', arrival: '2025-10-07', departure: '2026-04-01', semester: 'Winter semester', acadYear: '2025/26' }, 'rejected', { ...SEM }, '2026-12-10'],
+  ['winter: departure on 31.03. ok', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', arrival: '2025-10-07', departure: '2026-03-31', semester: 'Winter semester', acadYear: '2025/26' }, 'ok', { ...SEM }, '2026-12-10'],
+  ['academic year: departure in July ok', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', arrival: '2025-10-07', departure: '2026-07-20', semester: 'Academic year', acadYear: '2025/26' }, 'ok', { ...SEM }, '2026-12-10'],
+  ['academic year: departure on 30.09. ok', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', arrival: '2025-10-07', departure: '2026-09-30', semester: 'Academic year', acadYear: '2025/26' }, 'ok', { ...SEM }, '2026-12-10'],
+  ['academic year: departure after 30.09. rejected', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', arrival: '2025-10-07', departure: '2026-10-01', semester: 'Academic year', acadYear: '2025/26' }, 'rejected', { ...SEM }, '2026-12-10'],
+  ['winter: arrival after 31.03. rejected', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2026-06-01', departure: '', arrival: '2026-04-15', semester: 'Winter semester', acadYear: '2025/26' }, 'rejected', { ...SEM, erasmus: 'D EX01' }, '2026-12-10'],
   ['arrival, home uni as ID', A, { ...base, requestType: 'arrival', homeUni: '4711', homeId: 'X', expDeparture: '2027-02-15' }, 'error'],
 ];
 let fail = 0;
 for (const [name, bytes, rec, want, st, today] of cases) {
   const r = await processDocument(bytes, rec, st || settings, today ? { ...env, today } : env);
   const ok = r.status === want || (want === 'ok' && r.status === 'warning');
-  if (want === 'warning') console.log('   ', r.warnings.find((w) => w.includes('after the end')) || 'NO SEMESTER-END WARNING');
   if (!ok) fail++;
   console.log(ok ? 'PASS' : 'FAIL', name, '->', r.status, [...r.reasons, ...r.staffErrors].join(' | ').slice(0, 110));
 }

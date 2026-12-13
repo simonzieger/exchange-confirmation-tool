@@ -725,9 +725,13 @@ export async function processDocument(bytes, record, settings, env) {
     else if (datesUsed.ARRIVAL < start) reject(`Your arrival date (${fmtDate(datesUsed.ARRIVAL)}) is before the start of your semester (${fmtDate(start)}). ${fmtDate(start)} is the earliest date we can confirm, also if your first activity (e.g. a language course) was earlier. Please edit your entry and enter ${fmtDate(start)}.`);
   }
   if (mode === 'phase2' && !record.departure) reject('Please enter your departure date in the web form.');
-  if (datesUsed.DEPARTURE && settings.winterStart && settings.summerStart) {
+  if ((datesUsed.DEPARTURE || datesUsed.ARRIVAL) && settings.winterStart && settings.summerStart) {
     const end = semesterEnd(record.semester, record.acadYear, settings);
-    if (end && datesUsed.DEPARTURE > end) res.warnings.push(`The departure date (${fmtDate(datesUsed.DEPARTURE)}) is after the end of the semester (${fmtDate(end)}). Please check it against the exam list.`);
+    for (const [key, label] of [['ARRIVAL', 'arrival'], ['DEPARTURE', 'departure']]) {
+      if (end && datesUsed[key] && datesUsed[key] > end) {
+        reject(`Your ${label} date (${fmtDate(datesUsed[key])}) is after the end of your stay's semester (${fmtDate(end)}). This is the latest date we can confirm. If you stay for the whole academic year, please choose "Academic year" as duration of stay. Please edit your entry.`);
+      }
+    }
   }
   // proof of the last exam: needed whenever a departure is confirmed (not for arrival only)
   const writesDeparture = toWrite.some((a) => a.key === 'DEPARTURE' && !a.filled) || record.requestType === 'departure';
