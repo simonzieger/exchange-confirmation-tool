@@ -24,9 +24,15 @@ const FIELDS = [
   ['id', 'Entry ID'], ['lastName', 'Family name'], ['firstName', 'First name(s)'], ['studentId', 'Student number (host university)'],
   ['homeId', 'Student ID at home university'], ['email', 'Email'], ['homeUni', 'Home university'], ['country', 'Country of home university'],
   ['programme', 'Study programme'], ['semester', 'Duration of stay'], ['acadYear', 'Academic year'], ['requestType', 'Request type'],
-  ['arrival', 'Arrival date'], ['departure', 'Departure date'], ['expDeparture', 'Expected departure date'], ['fileName', 'File name in export'], ['status', 'Status in web form'], ['signedPdf', 'Signed PDF in web form'], ['screenshot', 'Exam list screenshot (file name)'], ['comment', 'Comment'],
+  ['arrival', 'Arrival date'], ['departure', 'Departure date'], ['expDeparture', 'Expected departure date'], ['fileName', 'File name in export'], ['status', 'Status in web form'], ['signedPdf', 'Signed PDF in web form'], ['screenshot', 'Exam list screenshot (file name)'], ['activityType', 'Type of first academic activity'], ['lastActivity', 'Type of last academic activity'], ['comment', 'Comment'],
 ];
 const DATE_FIELDS = ['arrival', 'departure', 'expDeparture'];
+const SELECT_LABELS = {
+  semester: { winter: 'Winter semester', summer: 'Summer semester', year: 'Academic year' },
+  activityType: { orientation: 'Orientation week', language: 'Language course', welcome: 'Information / welcome event', studentcard: 'Picking up the student card', lecture: 'First lecture or course', other: 'Other' },
+  lastActivity: { exam: 'Last exam in the regular exam period', thesis: 'Submission of thesis', course: 'Last lecture or course', other: 'Other' },
+};
+const PROOF_RE = /\.(png|jpe?g|gif)$/i;
 const GUESS = [
   ['id', /^(id|entry ?id|#|_?id|record ?id)$/i],
   ['homeId', /home.*(id|number)|id.*home/i],
@@ -41,6 +47,8 @@ const GUESS = [
   ['semester', /duration|semester/i],
   ['requestType', /request|type/i],
   ['fileName', /form ?sheet|file|upload|attachment|pdf/i],
+  ['activityType', /^activitytype$|type of (your )?first/i],
+  ['lastActivity', /^lastactivity$|type of (your )?last/i],
   ['expDeparture', /approx|expected|^exp/i],
   ['arrival', /arrival/i],
   ['departure', /departure|last academic/i],
@@ -75,6 +83,7 @@ let settings = loadSettings();
 let csv = { headers: [], rows: [], mapping: {}, defaultType: '' };
 let entries = []; // {uid, record, file:{name, bytes}, result, checked}
 let looseFiles = []; // PDFs not assigned
+let looseProofs = []; // exam list screenshots not assigned
 let uidCounter = 1;
 // Digital signature: kept only in memory of this tab. Never stored, never exported.
 let signer = null; // { p12: Uint8Array, passphrase, info }
@@ -180,6 +189,9 @@ function rowToRecord(row) {
   }
   for (const f of DATE_FIELDS) r[f] = parseDate(r[f]);
   r.requestType = normalizeRequestType(r.requestType) || csv.defaultType || '';
+  // short IDs of select fields (web form export) -> readable labels
+  for (const [f, map] of Object.entries(SELECT_LABELS)) if (map[String(r[f]).toLowerCase()]) r[f] = map[String(r[f]).toLowerCase()];
+  if (/^\d{4}$/.test(r.acadYear)) r.acadYear = `${r.acadYear}/${String((Number(r.acadYear) + 1) % 100).padStart(2, '0')}`;
   return r;
 }
 
@@ -210,8 +222,20 @@ function autoAssign() {
 }
 async function addPdfFiles(fileList) {
   for (const f of fileList) {
-    if (!/\.pdf$/i.test(f.name)) { toast(`${f.name}: only PDF files`); continue; }
-    looseFiles.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+    const isImg = PROOF_RE.test(f.name);
+    if (!/\.pdf$/i.test(f.name) && !isImg) { toast(`${f.name}: only PDF, PNG or JPG files`); continue; }
+    const file = { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()), type: isImg ? 'image' : 'pdf' };
+    // exam list screenshot? matched by the file name in the "screenshot" column
+    const n = normName(f.name);
+    const proofHits = entries.filter((e) => !e.proof && e.record.screenshot && (normName(e.record.screenshot) === n || normName(e.record.screenshot).includes(n) || n.includes(normName(e.record.screenshot))));
+    if (proofHits.length === 1) { proofHits[0].proof = file; continue; }
+    if (isImg) {
+      const plain = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const byName = entries.filter((e) => !e.proof && plain(e.record.lastName).length >= 3 && plain(n).includes(plain(e.record.lastName)));
+      if (byName.length === 1) byName[0].proof = file; else looseProofs.push(file);
+      continue;
+    }
+    looseFiles.push(file);
   }
   autoAssign();
   render();
@@ -290,6 +314,7 @@ function statusBadge(e) {
 }
 const TYPE_LABEL = { arrival: 'Arrival', departure: 'Departure / stay', both: 'Arrival + departure' };
 
+const needsProof = (r) => r.requestType === 'departure' || (r.requestType === 'both' && !!r.departure);
 function renderTable() {
   const tb = $('#entries tbody');
   tb.replaceChildren();
@@ -323,7 +348,7 @@ function renderTable() {
       h('td', {}, h('strong', {}, `${r.lastName || '?'}, ${r.firstName || ''}`), h('div', { class: 'muted small' }, r.homeUni || ''), r.id ? h('div', { class: 'muted small' }, `ID ${r.id}`) : null),
       h('td', {}, TYPE_LABEL[r.requestType] || h('span', { class: 'm-warn' }, 'unknown')),
       h('td', { class: 'small' }, dates),
-      h('td', { class: 'small' }, fileCell),
+      h('td', { class: 'small' }, fileCell, needsProof(r) ? h('div', { class: e.proof ? 'ok-text' : 'm-warn' }, e.proof ? `Exam list: ${e.proof.name}` : 'Exam list: not loaded') : null),
       h('td', {}, statusBadge(e), e.checked ? h('div', { class: 'small ok-text' }, '✓ checked') : null),
       h('td', {}, msgs),
       h('td', {}, actions),
@@ -342,7 +367,7 @@ function renderTable() {
 function renderLoose() {
   const box = $('#loose');
   box.replaceChildren();
-  if (!looseFiles.length) return;
+  if (!looseFiles.length) { renderLooseProofs(box); return; }
   box.append(h('div', { class: 'loose-title' }, `${looseFiles.length} PDF(s) not assigned to an entry:`));
   looseFiles.forEach((f, k) => {
     box.append(h('div', { class: 'loose-item' },
@@ -352,6 +377,17 @@ function renderLoose() {
       h('button', { onclick: () => { const e = { uid: uidCounter++, record: emptyRecord(), file: looseFiles.splice(k, 1)[0], result: null, checked: false }; entries.push(e); render(); openEdit(e); } }, 'New entry with this PDF'),
       h('button', { class: 'link danger', onclick: () => { looseFiles.splice(k, 1); render(); } }, 'Remove'),
     ));
+  });
+  renderLooseProofs(box);
+}
+function renderLooseProofs(box) {
+  if (!looseProofs.length) return;
+  box.append(h('div', { class: 'loose-title' }, `${looseProofs.length} exam list screenshot(s) not assigned:`));
+  looseProofs.forEach((f, k) => {
+    box.append(h('div', { class: 'loose-item' }, h('span', { class: 'file' }, f.name),
+      h('select', { onchange: (ev) => { const e = entries.find((x) => x.uid === +ev.target.value); if (!e) return; e.proof = looseProofs.splice(k, 1)[0]; render(); } },
+        h('option', { value: '' }, 'Assign as exam list of …'), entries.map((e) => h('option', { value: e.uid }, `${e.record.lastName}, ${e.record.firstName}`))),
+      h('button', { class: 'link danger', onclick: () => { looseProofs.splice(k, 1); render(); } }, 'Remove')));
   });
 }
 function emptyRecord() { const r = {}; for (const [f] of FIELDS) r[f] = ''; r.requestType = csv.defaultType || ''; return r; }
@@ -449,6 +485,29 @@ async function openPreview(e) {
     side.append(list);
   }
   if (res && res.signed) side.append(h('p', { class: 'small ok-text' }, `✎ Digitally signed by ${signer ? signer.info.name : 'the certificate in use'}.`));
+  if (needsProof(r)) {
+    side.append(h('h3', {}, 'Exam list (proof of the last academic activity)'),
+      h('table', { class: 'kv' },
+        h('tr', {}, h('th', {}, 'Departure date in the web form'), h('td', {}, h('strong', {}, r.departure ? fmtDate(r.departure) : '–'))),
+        r.lastActivity ? h('tr', {}, h('th', {}, 'Last activity'), h('td', {}, r.lastActivity)) : null));
+    if (!e.proof) side.append(h('div', { class: 'msgs' }, h('div', { class: 'm-warn' }, 'No exam list loaded. Drop the screenshot file into step 2 to see it here.')));
+    else if (e.proof.type === 'image') {
+      const url = URL.createObjectURL(new Blob([e.proof.bytes]));
+      side.append(h('a', { href: url, target: '_blank', title: 'Open in full size' }, h('img', { src: url, class: 'proof', alt: 'Exam list' })),
+        h('p', { class: 'small muted' }, 'Check: the name at the top right, the last exam in the regular exam period, and that its date matches the departure date.'));
+    } else {
+      const cv = h('canvas', { class: 'proof' });
+      side.append(cv, h('p', { class: 'small muted' }, 'Check: the name at the top right, the last exam in the regular exam period, and that its date matches the departure date.'));
+      (async () => {
+        try {
+          const d = await pdfjsLib.getDocument({ data: e.proof.bytes.slice(0), isEvalSupported: false }).promise;
+          const pg = await d.getPage(1); const vp = pg.getViewport({ scale: 400 / pg.getViewport({ scale: 1 }).width });
+          cv.width = vp.width; cv.height = vp.height;
+          await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; d.destroy();
+        } catch (err) { cv.replaceWith(h('div', { class: 'm-bad' }, 'Cannot display the exam list: ' + err.message)); }
+      })();
+    }
+  }
   side.append(h('p', { class: 'small muted' }, 'Yellow boxes show what the tool wrote. Please check every value, the stamp position and that all fields of the form are filled.'));
 
   const draw = async () => {

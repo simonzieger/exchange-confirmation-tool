@@ -25,12 +25,14 @@ const cases = [
   ['both, arrival part only, no exam list needed', B, { ...base, departure: '', screenshot: '' }, 'ok', EX, '2026-12-10'],
   ['both, full, without exam list', B, { ...base, screenshot: '' }, 'rejected', EX],
   ['arrival only, no exam list needed', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', screenshot: '' }, 'ok', { ...EX, erasmus: 'D EX01' }],
+  ['departure after semester end -> warning', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', arrival: '2026-04-07', departure: '2026-10-15', semester: 'Summer semester', acadYear: '2025/26', screenshot: 'x.png' }, 'warning', { ...SEM }, '2026-12-10'],
   ['arrival, home uni as ID', A, { ...base, requestType: 'arrival', homeUni: '4711', homeId: 'X', expDeparture: '2027-02-15' }, 'error'],
 ];
 let fail = 0;
 for (const [name, bytes, rec, want, st, today] of cases) {
   const r = await processDocument(bytes, rec, st || settings, today ? { ...env, today } : env);
   const ok = r.status === want || (want === 'ok' && r.status === 'warning');
+  if (want === 'warning') console.log('   ', r.warnings.find((w) => w.includes('after the end')) || 'NO SEMESTER-END WARNING');
   if (!ok) fail++;
   console.log(ok ? 'PASS' : 'FAIL', name, '->', r.status, [...r.reasons, ...r.staffErrors].join(' | ').slice(0, 110));
 }

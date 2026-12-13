@@ -725,6 +725,10 @@ export async function processDocument(bytes, record, settings, env) {
     else if (datesUsed.ARRIVAL < start) reject(`Your arrival date (${fmtDate(datesUsed.ARRIVAL)}) is before the start of your semester (${fmtDate(start)}). ${fmtDate(start)} is the earliest date we can confirm, also if your first activity (e.g. a language course) was earlier. Please edit your entry and enter ${fmtDate(start)}.`);
   }
   if (mode === 'phase2' && !record.departure) reject('Please enter your departure date in the web form.');
+  if (datesUsed.DEPARTURE && settings.winterStart && settings.summerStart) {
+    const end = semesterEnd(record.semester, record.acadYear, settings);
+    if (end && datesUsed.DEPARTURE > end) res.warnings.push(`The departure date (${fmtDate(datesUsed.DEPARTURE)}) is after the end of the semester (${fmtDate(end)}). Please check it against the exam list.`);
+  }
   // proof of the last exam: needed whenever a departure is confirmed (not for arrival only)
   const writesDeparture = toWrite.some((a) => a.key === 'DEPARTURE' && !a.filled) || record.requestType === 'departure';
   if (settings.requireExamProof && writesDeparture && !String(record.screenshot || '').trim()) {
@@ -1047,6 +1051,21 @@ export function semesterStart(semester, acadYear, settings) {
   if (/summer|sommer/.test(sem)) return mmdd(settings.summerStart) ? `${y + 1}-${settings.summerStart}` : null;
   if (/winter|year|jahr/.test(sem)) return mmdd(settings.winterStart) ? `${y}-${settings.winterStart}` : null;
   return null;
+}
+
+/** Last day of the stay's semester (day before the next semester starts), or null. */
+export function semesterEnd(semester, acadYear, settings) {
+  const m = /(\d{4})/.exec(String(acadYear || ''));
+  if (!m) return null;
+  const y = Number(m[1]);
+  const sem = String(semester || '').toLowerCase();
+  let next = null;
+  if (/winter/.test(sem)) next = `${y + 1}-${settings.summerStart}`;
+  else if (/summer|sommer|year|jahr/.test(sem)) next = `${y + 1}-${settings.winterStart}`;
+  if (!next || !/^\d{4}-\d{2}-\d{2}$/.test(next)) return null;
+  const d = new Date(`${next}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
 }
 
 function atobPoly(b64) {

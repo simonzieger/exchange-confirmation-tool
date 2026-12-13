@@ -71,6 +71,7 @@ table#entries { width:100%; border-collapse:collapse; background:#fff; border:1p
 table.kv { border-collapse:collapse; font-size:13px; width:100%; } table.kv th { text-align:left; color:var(--muted); font-weight:500; padding:3px 10px 3px 0; vertical-align:top; width:42%; } table.kv td { padding:3px 0; }
 .seg { display:inline-flex; } .seg button { border-radius:0; } .seg button:first-child { border-radius:5px 0 0 5px; } .seg button:last-child { border-radius:0 5px 5px 0; border-left:none; } .seg button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
 table.prof { border-collapse:collapse; margin-bottom:6px; } table.prof th { font-size:12px; color:var(--muted); text-align:left; padding:2px 6px; } table.prof td { padding:2px 6px; } table.prof td.c { text-align:center; }
+.proof { display:block; max-width:100%; border:1px solid var(--line); margin:6px 0; cursor:zoom-in; }
 .stampprev { display:block; max-height:90px; margin-top:6px; border:1px dashed var(--line); background:repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0/16px 16px; }
 .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:#1d2530; color:#fff; padding:9px 16px; border-radius:6px; z-index:99; font-size:13px; }
 .sig { font-size:12px; border-radius:10px; padding:2px 9px; cursor:pointer; }
@@ -102,9 +103,9 @@ code { background:#f0f3f7; padding:0 4px; border-radius:3px; }
       <details id="mapDetails"><summary>Column mapping</summary><div id="mapping"></div></details>
     </section>
     <section class="card">
-      <h2><span class="n">2</span>Uploaded PDFs</h2>
-      <div class="dz" id="dzPdf"><span class="dz-text">Drop the PDFs here, or click to choose (several at once)</span><input type="file" id="inPdf" accept="application/pdf,.pdf" multiple></div>
-      <div class="small muted" style="margin-top:6px">PDFs are matched to entries by file name. Others can be assigned by hand.</div>
+      <h2><span class="n">2</span>Uploaded files</h2>
+      <div class="dz" id="dzPdf"><span class="dz-text">Drop the PDFs and exam list screenshots here, or click to choose (several at once)</span><input type="file" id="inPdf" accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg,.gif" multiple></div>
+      <div class="small muted" style="margin-top:6px">Form sheets and exam list screenshots are matched to entries by file name or family name. Others can be assigned by hand.</div>
     </section>
   </div>
   <div id="loose"></div>
