@@ -549,6 +549,11 @@ export async function checkSignatureIntegrity(bytes) {
 export async function processDocument(bytes, record, settings, env) {
   const res = { status: 'ok', reasons: [], warnings: [], staffErrors: [], marks: [], output: null, phase: '', anchors: [] };
   const today = env.today;
+  if (settings.requireSignature && !env.signer) {
+    res.status = 'error';
+    res.staffErrors.push('A digital signature is required, but no certificate is in use. Load your certificate under "Certificates" and run again.');
+    return res;
+  }
   const profile = (settings.profiles || [])[settings.activeProfile || 0] || {};
   const ctx = { record, settings, profile, today };
 

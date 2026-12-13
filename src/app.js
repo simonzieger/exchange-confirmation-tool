@@ -76,6 +76,7 @@ const DEFAULT_SETTINGS = {
   winterStart: '',
   summerStart: '',
   requireExamProof: false,
+  requireSignature: false,
   mailSignature: '',
 };
 
@@ -413,7 +414,8 @@ function renderHeader() {
   sel.replaceChildren(...settings.profiles.map((p, i) => h('option', { value: i, selected: i === settings.activeProfile }, `${p.label || p.name || 'Profile ' + (i + 1)}${p.pp ? ' (p.p.)' : ''}`)));
   const problems = [];
   if (!settings.stampDataUrl) problems.push('no stamp image');
-  if (!signer && !settings.ownerPassword && settings.lock) problems.push('no owner password');
+  if (settings.requireSignature && !signer) problems.push('no certificate loaded (digital signature required)');
+  else if (!signer && !settings.ownerPassword && settings.lock) problems.push('no owner password');
   const sig = $('#sigState');
   if (signer) {
     const exp = signer.info.notAfter < new Date();
@@ -592,11 +594,13 @@ function openSettings() {
     h('div', { class: 'formgrid' },
       h('label', {}, 'Image (PNG with transparent background)'), h('div', {}, stampInp, stampPrev),
       ...field('stampWidthMm', 'Stamp width in mm', 'number')),
-    h('h3', {}, 'Locking and rules'),
+    h('h3', {}, 'Signature, locking and rules'),
     h('div', { class: 'formgrid' },
-      h('label', {}, 'Lock output PDFs'), h('div', {}, lock, h('span', { class: 'small muted' }, ' Only used without a digital signature. Everyone can open and print. Changes need the owner password.')),
+      h('label', {}, 'Require digital signature'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireSignature, onchange: (ev) => { s.requireSignature = ev.target.checked; } }),
+        h('span', { class: 'small muted' }, ' Recommended. Nothing is processed without a certificate under "Certificates". The owner password lock below is then not used.')),
+      h('label', {}, 'Lock output PDFs (fallback)'), h('div', {}, lock, h('span', { class: 'small muted' }, ' Only used without a digital signature. Everyone can open and print. Changes need the owner password.')),
       h('label', {}, 'Owner password'), h('div', {}, pw, ' ', h('button', { class: 'link', onclick: () => { pw.type = pw.type === 'password' ? 'text' : 'password'; } }, 'show'),
-        h('div', { class: 'small muted' }, 'Needed to add the departure part later. Keep it safe. If it is lost, locked PDFs cannot be completed.')),
+        h('div', { class: 'small muted' }, 'Only for the fallback lock (no certificate). Needed to add the departure part to a locked PDF later. Keep it safe.')),
       ...field('winterStart', 'Winter semester starts (MM-DD)', 'text', 'Optional, e.g. 10-01. Also used for "academic year". Earlier arrival dates are rejected. Needs the columns "duration of stay" and "academic year".'),
       ...field('summerStart', 'Summer semester starts (MM-DD)', 'text', 'Optional, e.g. 04-01. The year is the second year of the academic year (2026/27 → 2027).'),
       h('label', {}, 'Require exam list for departure'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireExamProof, onchange: (ev) => { s.requireExamProof = ev.target.checked; } }),

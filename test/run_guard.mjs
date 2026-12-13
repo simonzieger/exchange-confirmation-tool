@@ -33,6 +33,7 @@ const cases = [
   ['academic year: departure on 30.09. ok', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', arrival: '2025-10-07', departure: '2026-09-30', semester: 'Academic year', acadYear: '2025/26' }, 'ok', { ...SEM }, '2026-12-10'],
   ['academic year: departure after 30.09. rejected', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', arrival: '2025-10-07', departure: '2026-10-01', semester: 'Academic year', acadYear: '2025/26' }, 'rejected', { ...SEM }, '2026-12-10'],
   ['winter: arrival after 31.03. rejected', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2026-06-01', departure: '', arrival: '2026-04-15', semester: 'Winter semester', acadYear: '2025/26' }, 'rejected', { ...SEM, erasmus: 'D EX01' }, '2026-12-10'],
+  ['signature required, no certificate -> error', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '' }, 'error', { ...settings, requireSignature: true }],
   ['arrival, home uni as ID', A, { ...base, requestType: 'arrival', homeUni: '4711', homeId: 'X', expDeparture: '2027-02-15' }, 'error'],
 ];
 let fail = 0;

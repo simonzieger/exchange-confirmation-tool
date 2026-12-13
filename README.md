@@ -15,18 +15,20 @@ Every home university sends its own form. Instead of filling in each form by han
 - `:FILLED` for fields that are already filled in, `:ARR` / `:DEP` for forms with separate arrival and departure parts. The arrival part is signed first. After the stay, the same PDF is completed.
 - Fits values into table cells and next to punctuation, chooses a stamp position that covers as little text as possible, and adds "p.p." for people who sign on behalf of someone else.
 - Unicode names (for example Łukasz, Ğür) with an embedded font.
-- Output: digitally signed PDF (PKCS#7 detached, SHA-256, from a `.p12` / `.pfx` certificate) **or** a PDF locked with an owner password (AES-256).
+- Output: **digitally signed PDF** (PKCS#7 detached, SHA-256, from your personal `.p12` / `.pfx` certificate). Optional setting to refuse processing without a certificate. Fallback without certificate: PDF locked with an owner password (AES-256).
 - Review screen with all written values marked. Results as a ZIP file plus `results.csv`.
 
 ## Quick start
 
-1. Open `dist/confirmation-tool.html`.
-2. **Settings:** enter your institution's data, add signer profiles and upload the stamp image (PNG with transparent background, signature inside the image). Set an owner password. Use *Export settings* to keep a backup. The file contains the stamp and the password, so store it safely.
-3. Optional: **Certificates** → choose your `.p12` / `.pfx` → password → *Use*. The certificate stays only in the open tab and is never stored.
-4. Drop the CSV export of your web form and the uploaded PDFs, then click **Check and fill all**.
+1. Open `dist/confirmation-tool.html` in Edge, Chrome or Firefox.
+2. **Settings:** enter your institution's data, add signer profiles and upload the stamp image (PNG with transparent background, signature inside the image). Tick **Require digital signature**. Use *Export settings* to keep a backup (it contains the stamp, so store it safely).
+3. **Certificates:** choose your personal certificate (`.p12` / `.pfx`), enter its password, click *Use*. Every finished PDF is then **digitally signed** (PKCS#7 detached, SHA-256): PDF readers show who signed it, and any later change makes the signature visibly invalid. The certificate and its password stay only in the open tab and are never stored – after reloading the page, choose them again.
+4. Drop the CSV export of your web form, the uploaded PDFs and (optional) the exam list screenshots, then click **Check and fill all**.
 5. Review each document, mark it as checked, and download the ZIP.
 
-To try it, use `test/fixtures/export.csv`, the PDFs in `test/fixtures/` and `test/fixtures/sample_stamp.png`. Set the processing date to 2026-12-10.
+**Without a certificate** (fallback): untick *Require digital signature* and set an owner password. The PDFs are then only locked with the owner password (AES-256): everyone can open and print, changes need the password. This is a permission lock, not a signature.
+
+**To try it:** use `test/fixtures/export.csv`, the PDFs in `test/fixtures/` and `test/fixtures/sample_stamp.png`, and set the processing date to 2026-12-10. For a test signature, create a self-signed test certificate with `npm run cert` (`test/cert/test.p12`, password `test123`). PDF readers show it as "not trusted" – that is expected for a test certificate.
 
 ## Anchors
 
