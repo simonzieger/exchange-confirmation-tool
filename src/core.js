@@ -1130,6 +1130,11 @@ export async function processDocument(bytes, record, settings, env) {
     }
     const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim());
     const size = a0.size;
+    if (list.every((x) => x.key === 'X') && lines.filter(Boolean).join('') === 'X') {
+      // a text box that only marks a checkbox: one X in its middle
+      drawCross(page, a0.x + 2, a0.y + a0.h - size * 1.05, Math.min(a0.w - 4, font.widthOfTextAtSize('#X#', size)), size, a0.page);
+      continue;
+    }
     lines.forEach((line, li) => {
       if (!line) return;
       checkGlyphs(line);
