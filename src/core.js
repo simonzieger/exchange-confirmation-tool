@@ -1371,7 +1371,9 @@ export function datesInText(text) {
 
 // Retakes: a retake is never the last academic activity. Signs of a retake:
 // a word on the line of the exam, or an exam date in the retake period (from these days on, MM-DD).
-export const RETAKE_DEFAULTS = { winterRetakeFrom: '03-15', summerRetakeFrom: '09-01' };
+// Defaults: start of the TUM retake periods (variant A, usual at CIT): 29.03.2027 (WiSe 2026/27) and 28.09.2026 (SoSe 2026).
+// They move by a few days every year: update them in the settings from the official exam periods.
+export const RETAKE_DEFAULTS = { winterRetakeFrom: '03-29', summerRetakeFrom: '09-28' };
 const RETAKE_WORDS = /wiederhol|retake|re-take|resit|re-sit|repeat|nachhol|nachpr[uü]f|zweittermin|zweitversuch|2\s?\.?\s?(termin|versuch|attempt|pr[uü]fung)|second\s+(attempt|exam|date|sitting)|2nd\s+(attempt|exam|sitting)/i;
 /** Is this exam date in a retake period? Winter: from winterRetakeFrom to 30 April. Summer: from summerRetakeFrom to 31 October. */
 export function inRetakePeriod(iso, settings = {}) {
