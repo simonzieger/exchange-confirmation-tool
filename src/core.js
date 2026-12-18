@@ -8,7 +8,7 @@ import forge from 'node-forge';
 import signpdf from '@signpdf/signpdf';
 import { P12Signer } from '@signpdf/signer-p12';
 
-export const TOOL_VERSION = '0.7.0';
+export const TOOL_VERSION = '0.8.0';
 const META_KEY = 'ConfirmationToolData'; // catalog entry -> stream with JSON
 const META_KEY_OLD = 'TUMConfirmationData'; // read only (prototype files)
 
@@ -1318,6 +1318,9 @@ export function outputName(record, phase) {
 // ---------------------------------------------------------------------------
 // Automatic check: first activity (arrival) and exam list (departure)
 // ---------------------------------------------------------------------------
+/** Departments of TUM CIT that use this process. */
+export const DEPARTMENTS = { informatics: 'Informatics', mathematics: 'Mathematics', ece: 'Electrical and Computer Engineering' };
+
 /** First academic activity at the host university: every choice of the web form is accepted as given. */
 export const FIRST_ACTIVITIES = {
   orientation: 'Orientation / welcome days',
@@ -1438,6 +1441,10 @@ export function verifyExamList(text, record, today, settings = {}) {
   const regular = [...new Set(lines.filter((l) => !l.retakeWord && !l.retakePeriod).map((l) => l.date))].sort();
   const lastExam = dates.length ? dates[dates.length - 1] : '';
   const lastRegular = regular.length ? regular[regular.length - 1] : '';
+  // Electrical and Computer Engineering (module codes EI…): retakes are held with the regular exams of the
+  // following semester, so the date cannot show them. If the last regular exam is such a module: check by hand.
+  const eiLast = lastRegular && lines.some((l) => l.date === lastRegular && /\bEI\s?\d{3,5}/i.test(l.line));
+  if (eiLast) notes.push(`Last exam on ${fmtDate(lastRegular)} is an Electrical and Computer Engineering module (EI…): a retake cannot be seen from its date. Please check it.`);
   for (const r of retakes) {
     notes.push(`Possible retake on ${fmtDate(r.date)} (${r.retakeWord ? 'marked as retake' : 'in the retake period'}): "${r.line.slice(0, 80)}". A retake is not the last academic activity.`);
   }
@@ -1452,7 +1459,7 @@ export function verifyExamList(text, record, today, settings = {}) {
     dateOk = lastExam <= dep;
     if (!dateOk) notes.push(`Exam on ${fmtDate(lastExam)} is after the departure date ${fmtDate(dep)}.`);
   }
-  return { verified: nameFound && dateOk && retakes.length === 0, nameFound, lastExam, lastRegular, retakes, dates, notes };
+  return { verified: nameFound && dateOk && retakes.length === 0 && !eiLast, nameFound, lastExam, lastRegular, retakes, eiLast, dates, notes };
 }
 function addDaysISO(iso, n) { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 

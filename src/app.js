@@ -4,7 +4,7 @@ import fontkit from '@cantoo/fontkit';
 import { zipSync, strToU8 } from 'fflate';
 import {
   processDocument, ANCHORS, ALIASES, parseDate, fmtDate, isoLocal, normalizeRequestType, outputName, TOOL_VERSION, readCertificate,
-  FIRST_ACTIVITIES, LAST_ACTIVITIES, verifyExamList, autoCheck, KNOWN_LECTURE_STARTS, retakePeriodFor,
+  FIRST_ACTIVITIES, LAST_ACTIVITIES, verifyExamList, autoCheck, KNOWN_LECTURE_STARTS, retakePeriodFor, DEPARTMENTS,
 } from './core.js';
 import { ocrAvailable, ocrText } from './ocr.js';
 
@@ -26,16 +26,18 @@ const FIELDS = [
   ['id', 'Entry ID'], ['lastName', 'Family name'], ['firstName', 'First name(s)'], ['studentId', 'Student number (host university)'],
   ['homeId', 'Student ID at home university'], ['email', 'Email'], ['homeUni', 'Home university'], ['country', 'Country of home university'],
   ['programme', 'Study programme'], ['semester', 'Duration of stay'], ['acadYear', 'Academic year'], ['requestType', 'Request type'],
-  ['arrival', 'Arrival date'], ['departure', 'Departure date'], ['expDeparture', 'Expected departure date'], ['fileName', 'File name in export'], ['status', 'Status in web form'], ['signedPdf', 'Signed PDF in web form'], ['screenshot', 'Exam list screenshot (file name)'], ['activityType', 'Type of first academic activity'], ['lastActivity', 'Type of last academic activity'], ['selfCheckCode', 'Self-check code'], ['noAnchors', 'Could not add anchors (web form)'], ['noAnchorsReason', 'Reason: no anchors'], ['comment', 'Comment'],
+  ['arrival', 'Arrival date'], ['departure', 'Departure date'], ['expDeparture', 'Expected departure date'], ['fileName', 'File name in export'], ['status', 'Status in web form'], ['signedPdf', 'Signed PDF in web form'], ['screenshot', 'Exam list screenshot (file name)'], ['activityType', 'Type of first academic activity'], ['lastActivity', 'Type of last academic activity'], ['department', 'Department at TUM'], ['selfCheckCode', 'Self-check code'], ['noAnchors', 'Could not add anchors (web form)'], ['noAnchorsReason', 'Reason: no anchors'], ['comment', 'Comment'],
 ];
 const DATE_FIELDS = ['arrival', 'departure', 'expDeparture'];
 const SELECT_LABELS = {
   semester: { winter: 'Winter semester', summer: 'Summer semester', year: 'Academic year' },
   activityType: { ...FIRST_ACTIVITIES, other: 'Other' },
   lastActivity: { ...LAST_ACTIVITIES },
+  department: { ...DEPARTMENTS },
 };
 const PROOF_RE = /\.(png|jpe?g|gif)$/i;
 const GUESS = [
+  ['department', /^department|department at|fachbereich|^abteilung/i],
   ['selfCheckCode', /self.?check|^selfcheckcode$/i],
   ['noAnchorsReason', /^noanchorsreason$|why .*anchors|reason.*anchors/i],
   ['noAnchors', /^noanchors$|could not add anchors|cannot add anchors/i],
@@ -88,6 +90,7 @@ const DEFAULT_SETTINGS = {
   autoCheck: false,
   requireFileNames: false,
   emlDrafts: false,
+  department: '',
   requireSignature: false,
   mailSignature: '',
 };
@@ -208,9 +211,16 @@ function rowToRecord(row) {
   return r;
 }
 
+// Department filter: with a department in the settings, each team sees only its own entries
+let otherDept = 0;
+const deptOf = (r) => { const t = String(r.department || '').trim().toLowerCase(); for (const [k, l] of Object.entries(DEPARTMENTS)) if (t === k || t === l.toLowerCase()) return k; return t; };
 function buildEntriesFromCSV() {
   const keepFiles = entries.filter((e) => e.file).map((e) => e.file);
-  entries = csv.rows.map((row) => ({ uid: uidCounter++, record: rowToRecord(row), file: null, result: null, checked: false }));
+  const all = csv.rows.map((row) => ({ uid: uidCounter++, record: rowToRecord(row), file: null, result: null, checked: false }));
+  const mine = settings.department ? all.filter((e) => !e.record.department || deptOf(e.record) === settings.department) : all;
+  otherDept = all.length - mine.length;
+  if (otherDept) toast(`${otherDept} entr${otherDept === 1 ? 'y' : 'ies'} of other departments hidden (Settings → Department)`);
+  entries = mine;
   looseFiles = looseFiles.concat(keepFiles);
   autoAssign();
 }
@@ -464,7 +474,7 @@ function renderTable() {
     else if (e.result.status === 'error') counts.err++;
     else if (e.result.status === 'manual') counts.manual++;
   }
-  $('#summary').textContent = `${entries.length} entries · ${counts.ready} ready · ${counts.rej} rejected · ${counts.err} need staff action · ${counts.manual} by hand · ${entries.filter((e) => e.checked).length} checked`;
+  $('#summary').textContent = `${settings.department ? DEPARTMENTS[settings.department] + ': ' : ''}${entries.length} entries${otherDept ? ` (${otherDept} of other departments hidden)` : ''} · ${counts.ready} ready · ${counts.rej} rejected · ${counts.err} need staff action · ${counts.manual} by hand · ${entries.filter((e) => e.checked).length} checked`;
 }
 
 function renderLoose() {
@@ -721,6 +731,10 @@ function openSettings() {
       ...field('summerRetakeFrom', 'Fallback: summer retakes from (MM-DD)', 'text', 'Only used when the next lecture start is not known: exam dates from this day to 31 October count as possible retakes.'),
       h('label', {}, 'Require exam list for departure'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireExamProof, onchange: (ev) => { s.requireExamProof = ev.target.checked; } }),
         h('span', { class: 'small muted' }, ' Reject departure / stay requests without the exam list screenshot (column "Exam list screenshot"). Not checked for arrival only.')),
+      h('label', {}, 'Department'), h('div', {}, h('select', { onchange: (ev) => { s.department = ev.target.value; } },
+        h('option', { value: '', selected: !s.department }, 'All departments'),
+        Object.entries(DEPARTMENTS).map(([k, l]) => h('option', { value: k, selected: s.department === k }, l))),
+        h('span', { class: 'small muted' }, ' Your team. Only entries of this department are loaded from the export (column "Department at TUM"). Load the CSV again after a change.')),
       h('label', {}, 'Email drafts in the ZIP'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.emlDrafts, onchange: (ev) => { s.emlDrafts = ev.target.checked; } }),
         h('span', { class: 'small muted' }, ' Adds one .eml file per student to the ZIP (folder "email-drafts"): signed PDF attached, or the reasons of the rejection. Double-click a file: Outlook opens it as an unsent draft. Check it and click Send.')),
       h('label', {}, 'Require file names'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireFileNames, onchange: (ev) => { s.requireFileNames = ev.target.checked; } }),

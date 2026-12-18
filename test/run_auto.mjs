@@ -49,4 +49,9 @@ r = verifyExamList(list + '\n30.03.2027 Discrete Structures 2,3', { ...rec, depa
 t('exam in the retake period without word: not verified', !r.verified && /retake period/.test(r.notes.join()));
 t('words: retake, resit, second attempt, Nachholtermin', ['Retake exam', 'resit', 'second attempt', 'Nachholtermin', 'Zweitversuch'].every((w) => verifyExamList(list + `\n11.02.2027 X ${w}`, rec, '2027-03-01').retakes.length === 1));
 t('normal lines are no retake (grade 2,0 / 2. semester)', verifyExamList(list + '\n11.02.2027 Algorithms 2,0 2. Semester', rec, '2027-03-01').retakes.length === 0);
+// Electrical and Computer Engineering module as last exam: check by hand
+r = verifyExamList(list.replace('15.02.2027 Networks 2,0', '15.02.2027 Signal Processing [EI0620] 2,0'), rec, '2027-03-01');
+t('last exam is an EI module -> not verified', !r.verified && r.eiLast && /Electrical and Computer Engineering/.test(r.notes.join()));
+r = verifyExamList(list.replace('03.02.2027 Analysis 2,3', '03.02.2027 Circuit Theory [EI0001] 2,3'), rec, '2027-03-01');
+t('EI module earlier, last exam IN -> verified', r.verified && !r.eiLast);
 process.exit(fail ? 1 : 0);
