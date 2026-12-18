@@ -44,6 +44,10 @@ const cases = [
   ['code required, correct -> ok', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', selfCheckCode: selfCheckCode(A, 'arrival') }, 'ok', { ...SC }],
   ['code required, typed sloppily -> ok', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', selfCheckCode: ' ' + selfCheckCode(A, 'arrival').toLowerCase().replace(/-/g, ' ') }, 'ok', { ...SC }],
   ['code required, but no anchors possible -> by hand', new Uint8Array(fs.readFileSync('test/fixtures/F_word_empty.pdf')), { ...base, requestType: 'arrival', noAnchors: 'true', noAnchorsReason: 'protected' }, 'manual', { ...SC }],
+  ['file names required: "scan.pdf" -> rejected', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', fileName: 'scan.pdf' }, 'rejected', { ...settings, erasmus: 'D EX01', requireFileNames: true }],
+  ['file names required: "Rossi_Giulia.pdf" -> ok', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', fileName: 'Rossi_Giulia.pdf' }, 'ok', { ...settings, erasmus: 'D EX01', requireFileNames: true }],
+  ['file names required: screenshot "IMG 1234.png" -> rejected', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', fileName: 'Rossi_Giulia.pdf', screenshot: 'IMG 1234.png' }, 'rejected', { ...settings, erasmus: 'D EX01', requireFileNames: true }],
+  ['file names required: screenshot named like the form -> rejected', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', fileName: 'Rossi_Giulia.pdf', screenshot: 'Rossi_Giulia.pdf' }, 'rejected', { ...settings, erasmus: 'D EX01', requireFileNames: true }],
   ['arrival, home uni as ID', A, { ...base, requestType: 'arrival', homeUni: '4711', homeId: 'X', expDeparture: '2027-02-15' }, 'error'],
 ];
 let fail = 0;

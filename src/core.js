@@ -8,7 +8,7 @@ import forge from 'node-forge';
 import signpdf from '@signpdf/signpdf';
 import { P12Signer } from '@signpdf/signer-p12';
 
-export const TOOL_VERSION = '0.6.0';
+export const TOOL_VERSION = '0.7.0';
 const META_KEY = 'ConfirmationToolData'; // catalog entry -> stream with JSON
 const META_KEY_OLD = 'TUMConfirmationData'; // read only (prototype files)
 
@@ -239,6 +239,20 @@ export function normalizeCode(v) {
   const m = t.match(/^SC([0-9A-Z]{8})$/);
   return m ? `SC-${m[1].slice(0, 4)}-${m[1].slice(4)}` : '';
 }
+
+// ---------------------------------------------------------------------------
+// File names: required pattern "text_text.ext" (e.g. Rossi_Giulia.pdf), so files can be matched
+// ---------------------------------------------------------------------------
+const baseName = (n) => String(n || '').split(/[\\/]/).pop().trim();
+/** Is this a file name like "Familyname_Firstname.pdf"? exts: allowed endings without dot. */
+export function fileNameOk(name, exts = ['pdf']) {
+  const n = baseName(name);
+  const m = n.match(/^(.+)\.([A-Za-z0-9]+)$/);
+  if (!m || !exts.includes(m[2].toLowerCase())) return false;
+  const [a, ...rest] = m[1].split('_');
+  return a.trim().length > 0 && rest.join('_').trim().length > 0;
+}
+export const SCREENSHOT_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'pdf'];
 
 /** Checkbox "I could not add anchors" in the web form export (true / yes / the label / 1). */
 export function noAnchorsTicked(record) {
@@ -911,6 +925,15 @@ export async function processDocument(bytes, record, settings, env) {
     reject('Please upload the screenshot of your exam list in the web form. We need it for every confirmation of departure / stay.');
   }
 
+  // file names: required pattern, so that every file can be matched to its entry
+  if (settings.requireFileNames && mode !== 'phase2') {
+    const formName = /\.[a-z0-9]+$/i.test(String(record.fileName || '')) ? record.fileName : env.fileName;
+    if (formName && !fileNameOk(formName, ['pdf'])) reject(`Please name your form PDF like this: Familyname_Firstname.pdf (for example Rossi_Giulia.pdf). Your file is called "${baseName(formName)}". Rename it and upload it again.`);
+    const shot = String(record.screenshot || '').trim();
+    if (shot && !fileNameOk(shot, SCREENSHOT_EXTS)) reject(`Please name your exam list screenshot like this: Familyname_Firstname_exams.png (for example Rossi_Giulia_exams.png). Your file is called "${baseName(shot)}". Rename it and upload it again.`);
+    else if (shot && formName && baseName(shot).toLowerCase() === baseName(formName).toLowerCase()) reject('Your exam list screenshot has the same file name as your form. Please give it another name, for example Rossi_Giulia_exams.png.');
+  }
+
   // self-check code: the student must have checked exactly this PDF with the self-check
   if (codes) {
     const typed = normalizeCode(record.selfCheckCode);
@@ -1309,6 +1332,7 @@ export const FIRST_ACTIVITIES = {
 const FIRST_ACTIVITY_OLD = ['orientation week', 'information / welcome event', 'first lecture or course'];
 export const LAST_ACTIVITIES = {
   exam: 'Last exam in the regular exam period',
+  seminar: 'Submission of a seminar or project paper',
   thesis: 'Submission of thesis',
   course: 'Last lecture or course',
   other: 'Other',
@@ -1345,36 +1369,67 @@ export function datesInText(text) {
   return out;
 }
 
+// Retakes: a retake is never the last academic activity. Signs of a retake:
+// a word on the line of the exam, or an exam date in the retake period (from these days on, MM-DD).
+export const RETAKE_DEFAULTS = { winterRetakeFrom: '03-15', summerRetakeFrom: '09-01' };
+const RETAKE_WORDS = /wiederhol|retake|re-take|resit|re-sit|repeat|nachhol|nachpr[uü]f|zweittermin|zweitversuch|2\s?\.?\s?(termin|versuch|attempt|pr[uü]fung)|second\s+(attempt|exam|date|sitting)|2nd\s+(attempt|exam|sitting)/i;
+/** Is this exam date in a retake period? Winter: from winterRetakeFrom to 30 April. Summer: from summerRetakeFrom to 31 October. */
+export function inRetakePeriod(iso, settings = {}) {
+  const md = iso.slice(5);
+  const w = settings.winterRetakeFrom || RETAKE_DEFAULTS.winterRetakeFrom;
+  const sm = settings.summerRetakeFrom || RETAKE_DEFAULTS.summerRetakeFrom;
+  return (md >= w && md <= '04-30') || (md >= sm && md <= '10-31');
+}
+
+/** Exam lines of an OCR text: each date with the words of its line and the retake signs. */
+export function examLines(text, settings = {}) {
+  const out = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const dates = datesInText(line);
+    if (!dates.length) continue;
+    const word = RETAKE_WORDS.test(plainText(line));
+    for (const d of dates) out.push({ date: d, line: line.trim(), retakeWord: word, retakePeriod: inRetakePeriod(d, settings) });
+  }
+  return out;
+}
+
 /**
  * Check the text of the exam list screenshot (from OCR) against the web form.
- * Returns { verified, nameFound, lastExam, dates, notes }.
- * verified: the family name is on it and the last exam date fits the departure date:
+ * Returns { verified, nameFound, lastExam, lastRegular, retakes, dates, notes }.
+ * verified: the family name is on it, no sign of a retake, and the last exam date fits the departure date:
  *  - last activity "exam": the last exam date is the departure date
  *  - other last activities: no exam after the departure date
  */
-export function verifyExamList(text, record, today) {
+export function verifyExamList(text, record, today, settings = {}) {
   const notes = [];
   const words = plainText(text).split(/[^a-z0-9]+/).filter(Boolean);
   const nameWords = plainText(record.lastName).split(/[^a-z]+/).filter((w) => w.length >= 2);
   const found = (w) => words.some((x) => x === w || (w.length >= 5 && Math.abs(x.length - w.length) <= 1 && editDistance(x, w) <= 1));
   const nameFound = nameWords.length > 0 && nameWords.every(found);
-  if (!nameFound) notes.push(`Family name "${record.lastName}" not found on the exam list.`);
+  if (record.lastName && !nameFound) notes.push(`Family name "${record.lastName}" not found on the exam list.`);
   const dep = record.departure || '';
   const lower = record.arrival ? addDaysISO(record.arrival, -200) : '2000-01-01';
-  const dates = [...new Set(datesInText(text))].filter((d) => d >= lower && (!today || d <= today)).sort();
+  const lines = examLines(text, settings).filter((l) => l.date >= lower && (!today || l.date <= today));
+  const dates = [...new Set(lines.map((l) => l.date))].sort();
+  const retakes = lines.filter((l) => l.retakeWord || l.retakePeriod);
+  const regular = [...new Set(lines.filter((l) => !l.retakeWord && !l.retakePeriod).map((l) => l.date))].sort();
   const lastExam = dates.length ? dates[dates.length - 1] : '';
+  const lastRegular = regular.length ? regular[regular.length - 1] : '';
+  for (const r of retakes) {
+    notes.push(`Possible retake on ${fmtDate(r.date)} (${r.retakeWord ? 'marked as retake' : 'in the retake period'}): "${r.line.slice(0, 80)}". A retake is not the last academic activity.`);
+  }
   let dateOk = false;
   const kind = lastActivityKind(record.lastActivity);
   if (!dates.length) notes.push('No exam date found on the exam list.');
-  else if (!dep) notes.push('No departure date in the web form.');
+  else if (!dep) notes.push(lastRegular ? `Last regular exam on the list: ${fmtDate(lastRegular)}.` : 'No departure date in the web form.');
   else if (kind === 'exam') {
-    dateOk = lastExam === dep;
-    if (!dateOk) notes.push(`Last exam on the list: ${fmtDate(lastExam)}. Departure date in the web form: ${fmtDate(dep)}. They should be the same.`);
+    dateOk = lastRegular === dep;
+    if (!dateOk) notes.push(`Last regular exam on the list: ${lastRegular ? fmtDate(lastRegular) : '–'}. Departure date in the web form: ${fmtDate(dep)}. They should be the same.`);
   } else {
     dateOk = lastExam <= dep;
     if (!dateOk) notes.push(`Exam on ${fmtDate(lastExam)} is after the departure date ${fmtDate(dep)}.`);
   }
-  return { verified: nameFound && dateOk, nameFound, lastExam, dates, notes };
+  return { verified: nameFound && dateOk && retakes.length === 0, nameFound, lastExam, lastRegular, retakes, dates, notes };
 }
 function addDaysISO(iso, n) { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 
@@ -1396,7 +1451,8 @@ export function autoCheck(record, res, exam) {
   }
   if (needDeparture) {
     const kind = lastActivityKind(record.lastActivity);
-    if (!kind || kind === 'other') missing.push('Last activity is missing or "Other".');
+    // only an exam can be proven by the exam list; theses, seminars and courses are checked by a person
+    if (kind !== 'exam') missing.push(`Last activity is "${record.lastActivity || 'missing'}": only "${LAST_ACTIVITIES.exam}" is checked automatically.`);
     if (!exam) missing.push('Exam list not read.');
     else if (!exam.verified) missing.push(...exam.notes);
     else why.push(`Exam list: name found, last exam ${fmtDate(exam.lastExam)}`);

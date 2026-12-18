@@ -3,7 +3,7 @@ import fs from 'fs';
 
 const worker = fs.readFileSync('node_modules/pdfjs-dist/build/pdf.worker.min.mjs').toString('base64');
 const font = fs.readFileSync('fonts/LiberationSans-Regular.ttf').toString('base64');
-// offline OCR for the exam list (staff tool only)
+// offline OCR for the exam list (staff tool and self-check)
 const ocrWorker = fs.readFileSync('node_modules/tesseract.js/dist/worker.min.js').toString('base64');
 const ocrCore = fs.readFileSync('node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js').toString('base64');
 const ocrEng = fs.readFileSync('node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz').toString('base64');

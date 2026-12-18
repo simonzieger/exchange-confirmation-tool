@@ -2,7 +2,8 @@
 // Everything runs locally in the browser. Nothing is uploaded.
 import * as pdfjsLib from 'pdfjs-dist/build/pdf.mjs';
 import fontkit from '@cantoo/fontkit';
-import { processDocument, ANCHORS, isoLocal, TOOL_VERSION, selfCheckCode } from './core.js';
+import { processDocument, ANCHORS, isoLocal, TOOL_VERSION, selfCheckCode, fileNameOk, SCREENSHOT_EXTS, verifyExamList, fmtDate } from './core.js';
+import { ocrAvailable, ocrText } from './ocr.js';
 
 const b64ToBytes = (b64) => { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
 pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([b64ToBytes(window.__PDFJS_WORKER_B64)], { type: 'text/javascript' }));
@@ -106,7 +107,12 @@ async function run() {
   }
   const blocks = [];
   const okish = res.status === 'ok' || res.status === 'warning';
-  if (okish) {
+  const nameOk = fileNameOk(current.name, ['pdf']);
+  if (okish && !nameOk) {
+    blocks.push(h('div', { class: 'verdict v-bad' }, h('h2', {}, '✗ Rename your file, then check it again'),
+      h('p', {}, 'Your anchors look good. But the file name must be like this: ', h('code', {}, 'Familyname_Firstname.pdf'), ' – for example ', h('code', {}, 'Rossi_Giulia.pdf'), '.'),
+      h('p', {}, `Your file is called "${current.name}". Rename it, then drop it here again. You get your code after that.`)));
+  } else if (okish) {
     const code = selfCheckCode(current.bytes, type());
     const copyBtn = h('button', { class: 'copy', onclick: () => { navigator.clipboard?.writeText(code).then(() => { copyBtn.textContent = 'Copied'; }, () => {}); } }, 'Copy');
     blocks.push(h('div', { class: 'verdict v-ok' }, h('h2', {}, '✓ Your anchors look good'),
@@ -177,6 +183,72 @@ async function takeFile(f) {
   run();
 }
 
+// ---------------------------------------------------------------------------
+// Exam list screenshot
+// ---------------------------------------------------------------------------
+let shot = null; // { name, bytes, type }
+async function shotText(f) {
+  if (f.type !== 'pdf') return ocrText(new Blob([f.bytes]));
+  const d = await pdfjsLib.getDocument({ data: f.bytes.slice(0), isEvalSupported: false }).promise;
+  const pg = await d.getPage(1); const vp = pg.getViewport({ scale: 2.2 });
+  const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+  await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; d.destroy();
+  return ocrText(cv);
+}
+let shotRun = 0;
+async function runShot() {
+  if (!shot) return;
+  const run = ++shotRun; const mine = shot; // only the newest run may show its result
+  const box = $('#shotResult');
+  box.replaceChildren(h('div', { class: 'verdict v-busy' }, h('h2', {}, 'Reading your screenshot …'), h('p', { class: 'small' }, 'This takes a few seconds. Your screenshot stays on your computer.')));
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  const family = $('#famName').value.trim();
+  const items = [];
+  const nameOk = fileNameOk(mine.name, SCREENSHOT_EXTS) && !(current && current.name.toLowerCase() === mine.name.toLowerCase());
+  items.push(nameOk ? ['ok', `File name "${mine.name}" is fine.`]
+    : ['bad', `Rename the file like this: Familyname_Firstname_exams.png (for example Rossi_Giulia_exams.png). It must not have the same name as your form.`]);
+  let r = null;
+  try {
+    if (!ocrAvailable()) throw new Error('This page has no text recognition.');
+    const text = await shotText(mine);
+    if (run !== shotRun) return;
+    r = verifyExamList(text, { lastName: family, lastActivity: 'exam', departure: '' }, isoLocal(new Date()));
+  } catch (err) {
+    if (run !== shotRun) return;
+    box.replaceChildren(h('div', { class: 'verdict v-bad' }, h('h2', {}, 'We cannot read this file'), h('p', { class: 'small' }, err.message)));
+    return;
+  }
+  if (!r.dates.length) items.push(['bad', 'We could not read any exam dates. Take a screenshot of the whole browser window at normal zoom – not a photo of the screen, not cropped.']);
+  else items.push(['ok', `Readable: ${r.dates.length} exam date(s) found.`]);
+  if (!family) items.push(['warn', 'Enter your family name above to check that it is visible on the screenshot.']);
+  else if (r.nameFound) items.push(['ok', `Your name "${family}" is visible.`]);
+  else items.push(['bad', `We cannot find your name "${family}". It must be visible at the top right of TUMonline.`]);
+  if (r.retakes.length) {
+    items.push(['warn', `Possible retake: ${[...new Set(r.retakes.map((x) => fmtDate(x.date)))].join(', ')}. A retake does not count as your last academic activity. Requests with a retake are checked by hand and take longer.`]);
+  }
+  const good = items.every((x) => x[0] === 'ok');
+  const blocks = [h('div', { class: `verdict ${good ? 'v-ok' : items.some((x) => x[0] === 'bad') ? 'v-bad' : 'v-warn'}` },
+    h('h2', {}, good ? '✓ Your screenshot looks good' : items.some((x) => x[0] === 'bad') ? '✗ Please correct your screenshot' : 'Please check'),
+    h('ul', { class: 'checks' }, items.map(([c, t]) => h('li', { class: c }, t))))];
+  if (r.lastRegular) {
+    blocks.push(h('div', { class: 'box b-info' }, h('h3', {}, 'Your departure date'),
+      h('p', {}, 'Your last regular exam on this list: ', h('strong', {}, fmtDate(r.lastRegular)), '.'),
+      h('p', { class: 'small' }, 'If your last academic activity was this exam, enter exactly this date as your departure date in the web form. A thesis or seminar paper submitted later? Enter its date – but not later than 31 March (winter semester) or 30 September (summer semester / academic year).')));
+  }
+  box.replaceChildren(...blocks);
+}
+async function takeShot(f) {
+  if (!f) return;
+  const ext = (f.name.split('.').pop() || '').toLowerCase();
+  if (!SCREENSHOT_EXTS.includes(ext)) {
+    $('#shotResult').replaceChildren(h('div', { class: 'verdict v-bad' }, h('h2', {}, 'Please choose a PNG or JPG file'), h('p', {}, 'Take a screenshot of TUMonline and save it as PNG or JPG.')));
+    return;
+  }
+  shot = { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()), type: ext === 'pdf' ? 'pdf' : 'image' };
+  $('#shotInfo').textContent = `${f.name} (${Math.round(f.size / 1024)} KB)`;
+  runShot();
+}
+
 const STAMP = exampleStamp();
 buildAnchorList();
 const dz = $('#dz');
@@ -186,4 +258,11 @@ dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('o
 dz.addEventListener('dragleave', () => dz.classList.remove('over'));
 dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('over'); takeFile(e.dataTransfer.files[0]); });
 document.querySelectorAll('input[name=rt]').forEach((r) => r.addEventListener('change', run));
-window.__check = { run, takeFile, get result() { return $('#result').innerText; } };
+const dz2 = $('#dz2');
+dz2.addEventListener('click', () => $('#inShot').click());
+$('#inShot').addEventListener('change', (e) => takeShot(e.target.files[0]));
+dz2.addEventListener('dragover', (e) => { e.preventDefault(); dz2.classList.add('over'); });
+dz2.addEventListener('dragleave', () => dz2.classList.remove('over'));
+dz2.addEventListener('drop', (e) => { e.preventDefault(); dz2.classList.remove('over'); takeShot(e.dataTransfer.files[0]); });
+$('#famName').addEventListener('change', runShot);
+window.__check = { run, takeFile, takeShot, get result() { return $('#result').innerText; }, get shotResult() { return $('#shotResult').innerText; } };

@@ -1,5 +1,5 @@
 // rules of the automatic check (without OCR: text as OCR would give it)
-import { verifyExamList, autoCheck, datesInText, acceptedFirstActivity } from '../src/core.js';
+import { verifyExamList, autoCheck, datesInText, acceptedFirstActivity, inRetakePeriod } from '../src/core.js';
 let fail = 0;
 const t = (name, cond, info = '') => { if (!cond) fail++; console.log(cond ? 'PASS' : 'FAIL', name, info); };
 const list = 'Campus portal Giulia Rossi | Logout\nMy exams\nDate Exam Semester Grade\n03.02.2027 Analysis 2,3\n10.02.2027 Databases 1,7\n15.02.2027 Networks 2,0';
@@ -11,7 +11,8 @@ t('exam: last exam = departure -> verified', r.verified && r.lastExam === '2027-
 r = verifyExamList(list, { ...rec, departure: '2027-02-20' }, '2027-03-01');
 t('exam: departure after last exam -> not verified', !r.verified && /should be the same/.test(r.notes.join()));
 r = verifyExamList(list, { ...rec, departure: '2027-02-20', lastActivity: 'thesis' }, '2027-03-01');
-t('thesis: exams before departure -> verified', r.verified);
+t('thesis: exams before departure -> list verified', r.verified);
+t('thesis: never checked automatically', !autoCheck({ ...rec, requestType: 'departure', lastActivity: 'thesis' }, { status: 'ok', output: new Uint8Array(1), phase: 'done' }, r).auto);
 r = verifyExamList(list, { ...rec, departure: '2027-02-12', lastActivity: 'course' }, '2027-03-01');
 t('course: exam after departure -> not verified', !r.verified);
 r = verifyExamList(list.replace('Rossi', 'Bianchi'), rec, '2027-03-01');
@@ -35,4 +36,16 @@ t('departure without exam list -> by hand', !autoCheck({ ...rec, requestType: 'd
 t('departure, last activity Other -> by hand', !autoCheck({ ...rec, requestType: 'departure', lastActivity: 'Other' }, { ...ok, phase: 'done' }, ex).auto);
 t('both in one signature after the stay -> needs activity and list', !autoCheck({ ...rec, requestType: 'both' }, { ...ok, phase: 'done' }, ex).auto
   && autoCheck({ ...rec, requestType: 'both', activityType: 'welcome' }, { ...ok, phase: 'done' }, ex).auto);
+// retakes
+t('retake period: winter from 15.03., summer from 01.09.', inRetakePeriod('2027-03-20') && !inRetakePeriod('2027-03-10') && inRetakePeriod('2027-09-28') && !inRetakePeriod('2027-08-08') && !inRetakePeriod('2027-05-10'));
+t('retake period from settings', inRetakePeriod('2027-03-10', { winterRetakeFrom: '03-01' }));
+const withRetake = list + '\n29.03.2027 Analysis (Wiederholungsprüfung) 1,7';
+r = verifyExamList(withRetake, { ...rec, departure: '2027-03-31' }, '2027-04-30');
+t('retake after the semester: not verified, last regular exam found', !r.verified && r.lastRegular === '2027-02-15' && r.retakes.length === 1);
+r = verifyExamList(list + '\n12.02.2027 Linear Algebra – 2. Termin 3,0', rec, '2027-03-01');
+t('retake word in February: not verified', !r.verified && r.retakes.length === 1 && r.lastRegular === '2027-02-15');
+r = verifyExamList(list + '\n20.03.2027 Discrete Structures 2,3', { ...rec, departure: '2027-03-20' }, '2027-04-01');
+t('exam in the retake period without word: not verified', !r.verified && /retake period/.test(r.notes.join()));
+t('words: retake, resit, second attempt, Nachholtermin', ['Retake exam', 'resit', 'second attempt', 'Nachholtermin', 'Zweitversuch'].every((w) => verifyExamList(list + `\n11.02.2027 X ${w}`, rec, '2027-03-01').retakes.length === 1));
+t('normal lines are no retake (grade 2,0 / 2. semester)', verifyExamList(list + '\n11.02.2027 Algorithms 2,0 2. Semester', rec, '2027-03-01').retakes.length === 0);
 process.exit(fail ? 1 : 0);

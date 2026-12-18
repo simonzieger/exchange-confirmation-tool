@@ -22,7 +22,7 @@ async function check(file, type, want, shot, dir = 'test/fixtures') {
   const ok = want.every((w) => text.includes(w));
   if (!ok) fail++;
   console.log(ok ? 'PASS' : 'FAIL', file, type, '->', text.split('\n').slice(0, 3).join(' | ').slice(0, 140));
-  if (want.includes('look good')) {
+  if (want.includes('look good') && file !== 'scan.pdf') {
     const shown = await page.locator('#code').innerText();
     const exp = selfCheckCode(new Uint8Array(fs.readFileSync(`${dir}/${file}`)), type);
     if (shown !== exp) { fail++; console.log('FAIL code', shown, '!=', exp); } else console.log('PASS code', shown);
@@ -38,6 +38,23 @@ await check('F_word_empty.pdf', 'arrival', ['Not ready', 'no anchors']);
 await check('I_word_checkboxes.pdf', 'arrival', ['look good']);
 await check('A_word_arrival.pdf', 'arrival', ['look good']);
 await check('B_word_both_split.out.pdf', 'both', ['look good'], 'check_phase2', 'test/out');
+// exam list screenshot
+async function shotCheck(file, family, want) {
+  await page.fill('#famName', family);
+  await page.setInputFiles('#inShot', file);
+  await page.waitForFunction((f) => { const t = document.querySelector('#shotResult').innerText; return !t.includes('Reading your screenshot') && (t.includes(f) || t.includes('Rename the file')); }, file.split('/').pop(), { timeout: 60000 });
+  await page.waitForTimeout(1500);
+  const text = await page.locator('#shotResult').innerText();
+  const ok = want.every((w) => text.includes(w));
+  if (!ok) fail++;
+  console.log(ok ? 'PASS' : 'FAIL', 'screenshot', file, family, '->', text.replace(/\n/g, ' | ').slice(0, 220));
+}
+await shotCheck('test/fixtures/Rossi_Giulia_exams.png', 'Rossi', ['is fine', 'Readable', 'is visible', 'Possible retake: 02.10.2026', '05.08.2026']);
+await page.screenshot({ path: 'test/shots/check_shot.png', fullPage: true });
+await shotCheck('test/out/Screenshot 2026.png', 'Bianchi', ['Rename the file', 'cannot find your name']);
+// PDF with a wrong file name: no code
+fs.copyFileSync('test/fixtures/A_word_arrival.pdf', 'test/out/scan.pdf');
+await check('scan.pdf', 'arrival', ['Rename your file'], null, 'test/out');
 console.log('errors', errors);
 await browser.close();
 process.exit(fail || errors.length ? 1 : 0);

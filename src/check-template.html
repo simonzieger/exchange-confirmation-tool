@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src blob: data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src blob: data:">
 <title>Anchor Self-Check</title>
 <style>
 :root { --blue:#3070b3; --blue-d:#14519a; --ink:#1d2530; --muted:#5d6878; --line:#d9dee5; --bg:#f5f7fa; --ok:#1d7a46; --ok-bg:#e7f6ed; --warn:#8a4b00; --warn-bg:#fff5e0; --bad:#b42318; --bad-bg:#fdecea; }
@@ -19,6 +19,14 @@ main { max-width:1180px; margin:0 auto; padding:22px 24px 60px; }
 .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px; margin-bottom:16px; }
 .card h2 { font-size:16px; margin:0 0 10px; }
 .n { display:inline-block; width:24px; height:24px; border-radius:50%; background:var(--blue); color:#fff; text-align:center; font-size:13px; line-height:24px; margin-right:8px; }
+input.txt { width:100%; font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:7px; margin:4px 0 10px; }
+.checks { list-style:none; padding:0; margin:8px 0 0; }
+.checks li { margin:6px 0; padding-left:26px; position:relative; }
+.checks li::before { position:absolute; left:0; top:0; font-weight:700; }
+.checks li.ok::before { content:'✓'; color:var(--ok); }
+.checks li.bad::before { content:'✗'; color:var(--bad); }
+.checks li.warn::before { content:'!'; color:var(--warn); }
+.v-warn { background:var(--warn-bg); border:1px solid #f0cf8f; } .v-warn h2 { color:var(--warn); }
 .types label { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; cursor:pointer; }
 .types label:has(input:checked) { border-color:var(--blue); background:#eef4fb; }
 .types small { display:block; color:var(--muted); font-size:13px; }
@@ -65,7 +73,8 @@ footer { color:var(--muted); font-size:12.5px; margin-top:26px; }
 <main>
   <div class="intro">
     <p>Check your form <strong>before</strong> you upload it. This page reads the anchors in your PDF (for example <code>#FULLNAME#</code>), tells you what is missing or misspelled, and shows how the form will look after we fill it in – with example data.</p>
-    <p class="muted small">This check only looks at the anchors in your PDF. Your dates and other data are checked by the web form when you submit.</p>
+    <p>For a departure / stay, also check your <strong>TUMonline exam list screenshot</strong> here (step 3). It shows the date to enter as your departure date.</p>
+    <p class="muted small">This check only looks at your files. Your dates and other data are checked by the web form when you submit.</p>
   </div>
   <div class="grid">
     <div>
@@ -82,16 +91,24 @@ footer { color:var(--muted); font-size:12.5px; margin-top:26px; }
         <div class="dz" id="dz"><span><strong>Drop your PDF here</strong><br>or click to choose</span><input type="file" id="inPdf" accept="application/pdf,.pdf"></div>
         <p class="small muted" id="fileInfo"></p>
       </section>
+      <section class="card" id="shotCard">
+        <h2><span class="n">3</span>Exam list screenshot <span class="muted small">(departure / stay only)</span></h2>
+        <label class="small" for="famName">Your family name (as in TUMonline)</label>
+        <input id="famName" class="txt" type="text" placeholder="e.g. Rossi" autocomplete="family-name">
+        <div class="dz" id="dz2"><span><strong>Drop your screenshot here</strong><br>PNG or JPG, or click to choose</span><input type="file" id="inShot" accept="image/png,image/jpeg,image/gif,application/pdf,.png,.jpg,.jpeg,.gif,.pdf"></div>
+        <p class="small muted" id="shotInfo"></p>
+      </section>
       <details class="card" id="anchorList"><summary>Anchor list</summary></details>
     </div>
     <div>
       <div id="result"><div class="card muted">The result appears here.</div></div>
+      <div id="shotResult"></div>
       <div class="pages" id="pages"></div>
     </div>
   </div>
-  <footer>Anchor Self-Check <span id="version"></span>. Runs completely in your browser and works offline. Embedded: pdf.js (Apache-2.0), pdf-lib fork @cantoo/pdf-lib (MIT), fontkit (MIT), Liberation Sans font (SIL OFL 1.1).</footer>
+  <footer>Anchor Self-Check <span id="version"></span>. Runs completely in your browser and works offline. Embedded: pdf.js (Apache-2.0), pdf-lib fork @cantoo/pdf-lib (MIT), fontkit (MIT), Tesseract OCR with tesseract.js and the English model (Apache-2.0), Liberation Sans font (SIL OFL 1.1).</footer>
 </main>
-<script>window.__PDFJS_WORKER_B64 = "/*WORKER*/"; window.__FONT_B64 = "/*FONT*/";</script>
+<script>window.__PDFJS_WORKER_B64 = "/*WORKER*/"; window.__OCR_WORKER_B64 = "/*OCRWORKER*/"; window.__OCR_CORE_B64 = "/*OCRCORE*/"; window.__OCR_ENG_B64 = "/*OCRENG*/"; window.__FONT_B64 = "/*FONT*/";</script>
 <script type="module">/*BUNDLE*/</script>
 </body>
 </html>

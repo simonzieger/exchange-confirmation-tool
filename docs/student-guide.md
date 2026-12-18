@@ -107,9 +107,11 @@ Also check:
 - [ ] Each anchor has a `#` at the start and at the end.
 - [ ] Your name, `#DATE#` and `#STAMP#` are there, plus `#ARRIVAL#` and/or `#DEPARTURE#`.
 - [ ] Our part has anchors too, and you did not sign or date it yourself.
-- [ ] The file is a PDF.
+- [ ] The file is a PDF named `Familyname_Firstname.pdf`, for example `Rossi_Giulia.pdf`.
 
-Then fill in the web form below and upload the PDF.
+**Departure / stay: your exam list screenshot.** Open your exam list in TUMonline, show all exams of your stay with your name at the top right, and take a screenshot of the whole browser window (Windows: `Windows + Shift + S`, Mac: `Cmd + Shift + 4`). Save it as `Familyname_Firstname_exams.png`. Check it in the self-check (step 3 there): it shows the date of your last regular exam. If your last activity was this exam, enter exactly this date as your departure date. A retake does not count as your last academic activity. Thesis or seminar paper submitted after the end of the semester? Enter 31 March (winter semester) or 30 September (summer semester / academic year).
+
+Then fill in the web form below and upload your files.
 
 ## What happens next
 

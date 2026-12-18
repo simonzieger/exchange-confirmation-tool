@@ -15,7 +15,7 @@ fs.writeFileSync('test/out/auto/export.csv', [H, ...rows].join('\n'));
 fs.copyFileSync('test/fixtures/C_word_both_single.pdf', 'test/out/auto/C_copy_rossi.pdf');
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })).newPage();
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push('PAGEERROR ' + e.message));
@@ -25,7 +25,7 @@ await page.keyboard.press('Escape');
 const stamp = 'data:image/png;base64,' + fs.readFileSync('test/fixtures/sample_stamp.png').toString('base64');
 await page.evaluate((stampUrl) => {
   window.__tool.settings = { ...window.__tool.settings, hostUni: 'Example Host University', erasmus: 'D EXAMPLE01', faculty: 'Faculty of Informatics', contact: 'incoming@example.edu', place: 'Example City', stampDataUrl: stampUrl, ownerPassword: 'pw', address: 'Example Street 1',
-    profiles: [{ label: 'R', name: 'Responsible Person', position: 'Exchange Coordinator', pp: false }], activeProfile: 0, autoCheck: true, requireExamProof: true };
+    profiles: [{ label: 'R', name: 'Responsible Person', position: 'Exchange Coordinator', pp: false }], activeProfile: 0, autoCheck: true, requireExamProof: true, emlDrafts: true };
 }, stamp);
 await page.fill('#procDate', '2027-03-01');
 await page.dispatchEvent('#procDate', 'change');
@@ -48,6 +48,9 @@ await page.screenshot({ path: 'test/shots/auto_table.png', fullPage: true });
 await page.click('#entries tbody tr:nth-child(3) button:has-text("Review")');
 await page.waitForTimeout(1500);
 await page.screenshot({ path: 'test/shots/auto_review.png' });
+await page.keyboard.press('Escape');
+const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnZip')]);
+await dl.saveAs('test/out/auto/auto.zip');
 console.log('errors', errors);
 await browser.close();
 process.exit(fail || errors.length ? 1 : 0);

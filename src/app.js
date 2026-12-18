@@ -79,10 +79,14 @@ const DEFAULT_SETTINGS = {
   lock: true,
   earliestDate: '',
   winterStart: '',
+  winterRetakeFrom: '03-15',
+  summerRetakeFrom: '09-01',
   summerStart: '',
   requireExamProof: false,
   requireSelfCheckCode: false,
   autoCheck: false,
+  requireFileNames: false,
+  emlDrafts: false,
   requireSignature: false,
   mailSignature: '',
 };
@@ -259,7 +263,7 @@ async function processEntry(e) {
   e.result = { status: 'busy' };
   renderTable();
   try {
-    e.result = await processDocument(e.file.bytes, e.record, settings, { pdfjsLib, fontkit, fontBytes: FONT_BYTES, measure, today: today(), signer, signTime: new Date() });
+    e.result = await processDocument(e.file.bytes, e.record, settings, { pdfjsLib, fontkit, fontBytes: FONT_BYTES, measure, today: today(), signer, signTime: new Date(), fileName: e.file.name });
   } catch (err) {
     console.error(err);
     e.result = { status: 'error', reasons: [], warnings: [], staffErrors: ['Unexpected error: ' + err.message], marks: [] };
@@ -294,7 +298,7 @@ async function runAutoCheck(e) {
         e.result = { ...res, busyNote: 'Reading the exam list …' };
         renderTable();
         const text = await examListText(e.proof);
-        e.exam = { ...verifyExamList(text, e.record, today()), text };
+        e.exam = { ...verifyExamList(text, e.record, today(), settings), text };
       } catch (err) {
         console.error(err);
         e.exam = { verified: false, notes: ['The exam list could not be read: ' + err.message] };
@@ -327,6 +331,16 @@ function zipReady() {
     files[name] = e.result.output; n++;
   }
   if (!n) { toast(onlyChecked ? 'No checked documents yet' : 'No finished documents yet'); return; }
+  if (settings.emlDrafts) {
+    for (const e of entries) {
+      if (!e.result || !e.record.email) continue;
+      const ready = READY.includes(e.result.status) && e.result.output && (!onlyChecked || e.checked);
+      if (!ready && e.result.status !== 'rejected') continue;
+      let name = 'email-drafts/' + emlName(e);
+      while (files[name]) name = name.replace(/\.eml$/, '_2.eml');
+      files[name] = strToU8(emlDraft(e));
+    }
+  }
   files['results.csv'] = strToU8(resultsCSV());
   download(`confirmations_${today()}.zip`, zipSync(files, { level: 6 }), 'application/zip');
 }
@@ -344,6 +358,42 @@ function rejectionMail(e) {
   const r = e.result;
   return `Dear ${e.record.firstName || 'student'},\n\nthank you for your request. Unfortunately, we cannot process your document yet:\n\n${r.reasons.map((x) => '- ' + x).join('\n')}\n\nPlease edit your entry on the web form page, correct the points above and upload the corrected PDF. You do not need to create a new entry.\n\nKind regards\n${settings.mailSignature || ''}`;
 }
+
+// ---------------------------------------------------------------------------
+// Email drafts for Outlook (.eml with X-Unsent: 1 opens as an unsent draft)
+// ---------------------------------------------------------------------------
+function approvalMail(e) {
+  const r = e.result; const first = e.record.firstName || 'student';
+  const what = r.phase === 'arrival-done'
+    ? 'please find attached your form with the signed arrival part.\n\nAfter your last academic activity, please edit your entry on the web form page: enter your departure date, add the screenshot of your exam list and upload exactly this PDF again, without changes. We then sign the departure part.'
+    : 'please find attached your signed confirmation.';
+  return `Dear ${first},\n\n${what}\n\nKind regards\n${settings.mailSignature || ''}`;
+}
+const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const wrap76 = (t) => t.replace(/.{1,76}/g, '$&\r\n');
+const mimeWord = (t) => (/^[\x20-\x7e]*$/.test(t) ? t : `=?UTF-8?B?${b64(new TextEncoder().encode(t))}?=`);
+function emlDraft(e) {
+  const r = e.result; const rec = e.record;
+  const ready = READY.includes(r.status) && r.output;
+  const kind = TYPE_LABEL[rec.requestType] || 'request';
+  const subject = ready
+    ? (r.phase === 'arrival-done' ? `Your confirmation – arrival part signed` : `Your confirmation (${kind}) – signed`)
+    : 'Your confirmation request – please correct your entry';
+  const body = ready ? approvalMail(e) : rejectionMail(e);
+  const bd = `----=_conf_${Date.now().toString(36)}_${e.uid}`;
+  const parts = [
+    `To: ${rec.email || ''}`, `Subject: ${mimeWord(subject)}`, 'X-Unsent: 1', 'MIME-Version: 1.0',
+    `Content-Type: multipart/mixed; boundary="${bd}"`, '', `--${bd}`,
+    'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap76(b64(new TextEncoder().encode(body.replace(/\n/g, '\r\n')))),
+  ];
+  if (ready) {
+    const fn = outputName(rec, r.phase);
+    parts.push(`--${bd}`, `Content-Type: application/pdf; name="${fn}"`, `Content-Disposition: attachment; filename="${fn}"`, 'Content-Transfer-Encoding: base64', '', wrap76(b64(r.output)));
+  }
+  parts.push(`--${bd}--`, '');
+  return parts.join('\r\n');
+}
+const emlName = (e) => outputName(e.record, e.result.phase).replace(/_signed\.pdf$/, '') + (READY.includes(e.result.status) ? '_email.eml' : '_rejected_email.eml');
 
 // ---------------------------------------------------------------------------
 // Rendering: main table
@@ -388,6 +438,7 @@ function renderTable() {
       e.file && h('button', { onclick: () => openPreview(e) }, res && res.output ? 'Review' : 'View PDF'),
       res && res.status === 'rejected' && h('button', { onclick: () => copyText(res.reasons.join('\n')) }, 'Copy reasons'),
       res && res.status === 'rejected' && h('button', { onclick: () => copyText(rejectionMail(e)) }, 'Copy email'),
+      res && (res.status === 'rejected' || (READY.includes(res.status) && res.output)) && r.email && h('button', { title: 'Email draft for Outlook: double-click the file, check it, click Send', onclick: () => download(emlName(e), emlDraft(e), 'message/rfc822') }, 'Outlook draft'),
       res && res.output && h('button', { onclick: () => download(outputName(r, res.phase), res.output, 'application/pdf') }, 'Download'),
       h('button', { class: 'link danger', title: 'Delete entry', onclick: () => { if (e.file) looseFiles.push(e.file); entries.splice(i, 1); render(); } }, 'Delete'),
     );
@@ -664,8 +715,14 @@ function openSettings() {
         h('div', { class: 'small muted' }, 'Only for the fallback lock (no certificate). Needed to add the departure part to a locked PDF later. Keep it safe.')),
       ...field('winterStart', 'Winter semester starts (MM-DD)', 'text', 'Optional, e.g. 10-01. Also used for "academic year". Earlier arrival dates are rejected. Needs the columns "duration of stay" and "academic year".'),
       ...field('summerStart', 'Summer semester starts (MM-DD)', 'text', 'Optional, e.g. 04-01. The year is the second year of the academic year (2026/27 → 2027).'),
+      ...field('winterRetakeFrom', 'Winter: retake period from (MM-DD)', 'text', 'Exam dates from this day to 30 April count as possible retakes and are checked by hand. Default 03-15. Take it from the official exam periods.'),
+      ...field('summerRetakeFrom', 'Summer: retake period from (MM-DD)', 'text', 'Exam dates from this day to 31 October count as possible retakes. Default 09-01.'),
       h('label', {}, 'Require exam list for departure'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireExamProof, onchange: (ev) => { s.requireExamProof = ev.target.checked; } }),
         h('span', { class: 'small muted' }, ' Reject departure / stay requests without the exam list screenshot (column "Exam list screenshot"). Not checked for arrival only.')),
+      h('label', {}, 'Email drafts in the ZIP'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.emlDrafts, onchange: (ev) => { s.emlDrafts = ev.target.checked; } }),
+        h('span', { class: 'small muted' }, ' Adds one .eml file per student to the ZIP (folder "email-drafts"): signed PDF attached, or the reasons of the rejection. Double-click a file: Outlook opens it as an unsent draft. Check it and click Send.')),
+      h('label', {}, 'Require file names'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireFileNames, onchange: (ev) => { s.requireFileNames = ev.target.checked; } }),
+        h('span', { class: 'small muted' }, ' Reject form PDFs not named like "Familyname_Firstname.pdf" and screenshots not named like "Familyname_Firstname_exams.png" (any "text_text" with the right ending).')),
       h('label', {}, 'Mark as checked automatically'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.autoCheck, onchange: (ev) => { s.autoCheck = ev.target.checked; } }),
         h('span', { class: 'small muted' }, ' A document is marked as checked without review when the tool found nothing to note and: for arrival, the first activity is one of the choices of the web form; for departure, the exam list (read offline) shows the family name and a last exam date that fits the departure date.')),
       h('label', {}, 'Require self-check code'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireSelfCheckCode, onchange: (ev) => { s.requireSelfCheckCode = ev.target.checked; } }),
