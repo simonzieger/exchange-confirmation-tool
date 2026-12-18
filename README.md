@@ -24,7 +24,7 @@ Every home university sends its own form. Instead of filling in each form by han
 
 ## Student self-check
 
-`dist/self-check.html` is a second single HTML file for students. They choose the request type, drop their PDF, and see at once which anchors are missing or misspelled, plus a preview of the filled form with example data. It uses the same checking code as the staff tool and works offline; the PDF never leaves the student's computer. Offer it as a download on your web form page.
+`dist/self-check.html` is a second single HTML file for students. They choose the request type, drop their PDF, and see at once which anchors are missing or misspelled, plus a preview of the filled form with example data. A green result shows a **self-check code** (e.g. `SC-7K3M-Q9XA`), computed from exactly this file and request type. With *Require self-check code* in the settings, the staff tool rejects PDFs whose code is missing or does not match – so every upload has really passed the self-check. It uses the same checking code as the staff tool and works offline; the PDF never leaves the student's computer. Offer it as a download on your web form page.
 
 ## Quick start
 

@@ -2,7 +2,7 @@
 import fs from 'fs';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import fontkit from '@cantoo/fontkit';
-import { processDocument } from '../src/core.js';
+import { processDocument, selfCheckCode } from '../src/core.js';
 const fontBytes = fs.readFileSync('fonts/LiberationSans-Regular.ttf'); const mf = fontkit.create(fontBytes);
 const env = { pdfjsLib, fontkit, fontBytes, measure: (s) => mf.layout(s).advanceWidth, today: '2027-02-16' };
 const settings = { hostUni: 'Example Host University', place: 'Example City', profiles: [{ name: 'N', position: 'P' }], activeProfile: 0, ownerPassword: 'x',
@@ -12,6 +12,7 @@ const B = new Uint8Array(fs.readFileSync('test/fixtures/B_word_both_split.pdf'))
 const A = new Uint8Array(fs.readFileSync('test/fixtures/A_word_arrival.pdf'));
 const SEM = { ...settings, erasmus: 'D EX01', winterStart: '10-01', summerStart: '04-01' };
 const EX = { ...settings, requireExamProof: true };
+const SC = { ...settings, erasmus: 'D EX01', requireSelfCheckCode: true };
 const cases = [
   ['both, original PDF again, status depsubmitted', B, { ...base, status: 'depsubmitted' }, 'rejected'],
   ['both, original PDF again, signed PDF in entry', B, { ...base, signedPdf: 'Rossi_Giulia_Arrival_signed.pdf' }, 'rejected'],
@@ -37,6 +38,12 @@ const cases = [
   ['no anchors, escape hatch ticked -> by hand', new Uint8Array(fs.readFileSync('test/fixtures/F_word_empty.pdf')), { ...base, requestType: 'arrival', noAnchors: 'true', noAnchorsReason: 'PDF is protected' }, 'manual'],
   ['no anchors, escape hatch not ticked -> rejected', new Uint8Array(fs.readFileSync('test/fixtures/F_word_empty.pdf')), { ...base, requestType: 'arrival', noAnchors: 'false' }, 'rejected'],
   ['anchors found although escape hatch ticked -> processed', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', noAnchors: 'true' }, 'ok', { ...settings, erasmus: 'D EX01' }],
+  ['code required, missing -> rejected', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '' }, 'rejected', { ...SC }],
+  ['code required, wrong -> rejected', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', selfCheckCode: 'SC-AAAA-BBBB' }, 'rejected', { ...SC }],
+  ['code required, from other request type -> rejected', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', selfCheckCode: selfCheckCode(A, 'departure') }, 'rejected', { ...SC }],
+  ['code required, correct -> ok', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', selfCheckCode: selfCheckCode(A, 'arrival') }, 'ok', { ...SC }],
+  ['code required, typed sloppily -> ok', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', selfCheckCode: ' ' + selfCheckCode(A, 'arrival').toLowerCase().replace(/-/g, ' ') }, 'ok', { ...SC }],
+  ['code required, but no anchors possible -> by hand', new Uint8Array(fs.readFileSync('test/fixtures/F_word_empty.pdf')), { ...base, requestType: 'arrival', noAnchors: 'true', noAnchorsReason: 'protected' }, 'manual', { ...SC }],
   ['arrival, home uni as ID', A, { ...base, requestType: 'arrival', homeUni: '4711', homeId: 'X', expDeparture: '2027-02-15' }, 'error'],
 ];
 let fail = 0;

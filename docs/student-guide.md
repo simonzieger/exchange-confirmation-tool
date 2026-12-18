@@ -91,15 +91,15 @@ Choose "Arrival and departure (one document)" in the web form. We sign the arriv
 
 | Your document | How to add anchors |
 |---|---|
-| PDF with form fields (you can click into the fields) | Click into the field and type the anchor. Any PDF viewer works, for example Microsoft Edge, Firefox or Adobe Acrobat Reader. |
-| PDF without form fields, or a scan | Use the "Add text" / text box tool of a free PDF viewer: Microsoft Edge (included in Windows), Firefox, Adobe Acrobat Reader ("Fill & Sign") or Preview on a Mac. Click at the right place, type the anchor, save. |
-| Word document | Type the anchors in Word, LibreOffice or Google Docs. Then save or export the document **as PDF**. |
+| PDF with form fields (you can click into the fields) | Click into the field and type the anchor, then save. Any PDF viewer works, for example Adobe Acrobat Reader, Firefox, Microsoft Edge or Preview on a Mac. |
+| PDF without form fields, or a scan | Use the "Add text" function of a free PDF viewer: Adobe Acrobat Reader ("Fill & Sign"), Firefox, Microsoft Edge, or Preview on a Mac ("Tools" → "Annotate" → "Text"). Click at the right place, type the anchor, save. |
+| Your home university sent a Word file | Type the anchors into the Word file (Word, LibreOffice or Google Docs all work). Then save or export it **as PDF**. Upload only the PDF. |
 
 Do not protect the PDF with a password.
 
 ## Step 3 – Check and upload
 
-**Use the Anchor Self-Check.** Download it from the web form page, open it in your browser and drop your PDF into it. It shows at once what is missing or misspelled, and how your form will look after we fill it in. Your PDF stays on your computer. Green result? Then upload your PDF.
+**Use the Anchor Self-Check.** Download it from the web form page, open it in your browser and drop your PDF into it. It shows at once what is missing or misspelled, and how your form will look after we fill it in. Your PDF stays on your computer. Green result? The self-check shows a **code**, for example `SC-7K3M-Q9XA`. Enter it in the web form – without the code you cannot submit. The code belongs to exactly this PDF: if you change or save the PDF again, check it again.
 
 Also check:
 

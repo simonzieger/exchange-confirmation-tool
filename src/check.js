@@ -2,7 +2,7 @@
 // Everything runs locally in the browser. Nothing is uploaded.
 import * as pdfjsLib from 'pdfjs-dist/build/pdf.mjs';
 import fontkit from '@cantoo/fontkit';
-import { processDocument, ANCHORS, isoLocal, TOOL_VERSION } from './core.js';
+import { processDocument, ANCHORS, isoLocal, TOOL_VERSION, selfCheckCode } from './core.js';
 
 const b64ToBytes = (b64) => { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
 pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([b64ToBytes(window.__PDFJS_WORKER_B64)], { type: 'text/javascript' }));
@@ -90,10 +90,15 @@ async function run() {
   out.replaceChildren(h('div', { class: 'verdict v-busy' }, h('h2', {}, 'Checking …')));
   pages.replaceChildren();
   let res;
+  const env = { pdfjsLib, fontkit, fontBytes: FONT_BYTES, measure, today: isoLocal(new Date()) };
+  const settings = { ...SETTINGS, stampDataUrl: STAMP };
   try {
-    res = await processDocument(current.bytes.slice(0), exampleRecord(type()), { ...SETTINGS, stampDataUrl: STAMP }, {
-      pdfjsLib, fontkit, fontBytes: FONT_BYTES, measure, today: isoLocal(new Date()),
-    });
+    const rec = exampleRecord(type());
+    res = await processDocument(current.bytes.slice(0), rec, settings, env);
+    // the PDF with our signed arrival part: check the departure part (needs a departure date)
+    if (rec.requestType === 'both' && res.reasons.some((x) => x.includes('enter your departure date'))) {
+      res = await processDocument(current.bytes.slice(0), { ...rec, departure: addDays(new Date(), -1) }, settings, env);
+    }
   } catch (err) {
     out.replaceChildren(h('div', { class: 'verdict v-bad' }, h('h2', {}, 'We cannot read this PDF'),
       h('p', {}, 'The file may be damaged or protected with a password. Save it again as PDF without a password and try again.'), h('p', { class: 'small muted' }, err.message)));
@@ -102,10 +107,15 @@ async function run() {
   const blocks = [];
   const okish = res.status === 'ok' || res.status === 'warning';
   if (okish) {
+    const code = selfCheckCode(current.bytes, type());
+    const copyBtn = h('button', { class: 'copy', onclick: () => { navigator.clipboard?.writeText(code).then(() => { copyBtn.textContent = 'Copied'; }, () => {}); } }, 'Copy');
     blocks.push(h('div', { class: 'verdict v-ok' }, h('h2', {}, '✓ Your anchors look good'),
       res.phase === 'arrival-done'
         ? h('p', {}, 'We will sign the arrival part first. After your stay, upload exactly the PDF that we send you – we then sign the departure part.')
-        : h('p', {}, 'You can upload this PDF. Below you see how it will look after we fill it in – with example data.')));
+        : h('p', {}, 'You can upload this PDF. Below you see how it will look after we fill it in – with example data.'),
+      h('div', { class: 'codebox' },
+        h('div', {}, h('div', { class: 'small' }, 'Your self-check code'), h('div', { class: 'code', id: 'code' }, code)), copyBtn),
+      h('p', { class: 'small' }, 'Enter this code in the web form, field "Self-check code". It belongs to exactly this file and this request type. If you change or save the PDF again, check it here again – you get a new code.')));
   } else if (res.status === 'rejected') {
     blocks.push(h('div', { class: 'verdict v-bad' }, h('h2', {}, '✗ Not ready yet – please correct this'),
       h('ul', { class: 'list' }, res.reasons.map((x) => h('li', {}, rich(x)))),

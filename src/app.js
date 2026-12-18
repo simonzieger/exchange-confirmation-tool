@@ -24,7 +24,7 @@ const FIELDS = [
   ['id', 'Entry ID'], ['lastName', 'Family name'], ['firstName', 'First name(s)'], ['studentId', 'Student number (host university)'],
   ['homeId', 'Student ID at home university'], ['email', 'Email'], ['homeUni', 'Home university'], ['country', 'Country of home university'],
   ['programme', 'Study programme'], ['semester', 'Duration of stay'], ['acadYear', 'Academic year'], ['requestType', 'Request type'],
-  ['arrival', 'Arrival date'], ['departure', 'Departure date'], ['expDeparture', 'Expected departure date'], ['fileName', 'File name in export'], ['status', 'Status in web form'], ['signedPdf', 'Signed PDF in web form'], ['screenshot', 'Exam list screenshot (file name)'], ['activityType', 'Type of first academic activity'], ['lastActivity', 'Type of last academic activity'], ['noAnchors', 'Could not add anchors (web form)'], ['noAnchorsReason', 'Reason: no anchors'], ['comment', 'Comment'],
+  ['arrival', 'Arrival date'], ['departure', 'Departure date'], ['expDeparture', 'Expected departure date'], ['fileName', 'File name in export'], ['status', 'Status in web form'], ['signedPdf', 'Signed PDF in web form'], ['screenshot', 'Exam list screenshot (file name)'], ['activityType', 'Type of first academic activity'], ['lastActivity', 'Type of last academic activity'], ['selfCheckCode', 'Self-check code'], ['noAnchors', 'Could not add anchors (web form)'], ['noAnchorsReason', 'Reason: no anchors'], ['comment', 'Comment'],
 ];
 const DATE_FIELDS = ['arrival', 'departure', 'expDeparture'];
 const SELECT_LABELS = {
@@ -34,6 +34,7 @@ const SELECT_LABELS = {
 };
 const PROOF_RE = /\.(png|jpe?g|gif)$/i;
 const GUESS = [
+  ['selfCheckCode', /self.?check|^selfcheckcode$/i],
   ['noAnchorsReason', /^noanchorsreason$|why .*anchors|reason.*anchors/i],
   ['noAnchors', /^noanchors$|could not add anchors|cannot add anchors/i],
   ['id', /^(id|entry ?id|#|_?id|record ?id)$/i],
@@ -78,6 +79,7 @@ const DEFAULT_SETTINGS = {
   winterStart: '',
   summerStart: '',
   requireExamProof: false,
+  requireSelfCheckCode: false,
   requireSignature: false,
   mailSignature: '',
 };
@@ -608,6 +610,8 @@ function openSettings() {
       ...field('summerStart', 'Summer semester starts (MM-DD)', 'text', 'Optional, e.g. 04-01. The year is the second year of the academic year (2026/27 → 2027).'),
       h('label', {}, 'Require exam list for departure'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireExamProof, onchange: (ev) => { s.requireExamProof = ev.target.checked; } }),
         h('span', { class: 'small muted' }, ' Reject departure / stay requests without the exam list screenshot (column "Exam list screenshot"). Not checked for arrival only.')),
+      h('label', {}, 'Require self-check code'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireSelfCheckCode, onchange: (ev) => { s.requireSelfCheckCode = ev.target.checked; } }),
+        h('span', { class: 'small muted' }, ' Reject PDFs without a matching code from the Anchor Self-Check (column "Self-check code"). Not checked when the student could not add anchors.')),
       ...field('earliestDate', 'Earliest allowed arrival date (fixed)', 'date', 'Optional. One fixed date for all entries. Usually leave empty and use the semester starts.'),
       ...field('mailSignature', 'Signature line in emails')),
   );
