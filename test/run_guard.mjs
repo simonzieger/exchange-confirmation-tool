@@ -34,6 +34,9 @@ const cases = [
   ['academic year: departure after 30.09. rejected', new Uint8Array(fs.readFileSync('test/fixtures/C_word_both_single.pdf')), { ...base, requestType: 'departure', arrival: '2025-10-07', departure: '2026-10-01', semester: 'Academic year', acadYear: '2025/26' }, 'rejected', { ...SEM }, '2026-12-10'],
   ['winter: arrival after 31.03. rejected', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2026-06-01', departure: '', arrival: '2026-04-15', semester: 'Winter semester', acadYear: '2025/26' }, 'rejected', { ...SEM, erasmus: 'D EX01' }, '2026-12-10'],
   ['signature required, no certificate -> error', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '' }, 'error', { ...settings, requireSignature: true }],
+  ['no anchors, escape hatch ticked -> by hand', new Uint8Array(fs.readFileSync('test/fixtures/F_word_empty.pdf')), { ...base, requestType: 'arrival', noAnchors: 'true', noAnchorsReason: 'PDF is protected' }, 'manual'],
+  ['no anchors, escape hatch not ticked -> rejected', new Uint8Array(fs.readFileSync('test/fixtures/F_word_empty.pdf')), { ...base, requestType: 'arrival', noAnchors: 'false' }, 'rejected'],
+  ['anchors found although escape hatch ticked -> processed', A, { ...base, requestType: 'arrival', homeId: 'X', expDeparture: '2027-02-15', departure: '', noAnchors: 'true' }, 'ok', { ...settings, erasmus: 'D EX01' }],
   ['arrival, home uni as ID', A, { ...base, requestType: 'arrival', homeUni: '4711', homeId: 'X', expDeparture: '2027-02-15' }, 'error'],
 ];
 let fail = 0;

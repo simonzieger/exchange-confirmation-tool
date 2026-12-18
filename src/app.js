@@ -24,7 +24,7 @@ const FIELDS = [
   ['id', 'Entry ID'], ['lastName', 'Family name'], ['firstName', 'First name(s)'], ['studentId', 'Student number (host university)'],
   ['homeId', 'Student ID at home university'], ['email', 'Email'], ['homeUni', 'Home university'], ['country', 'Country of home university'],
   ['programme', 'Study programme'], ['semester', 'Duration of stay'], ['acadYear', 'Academic year'], ['requestType', 'Request type'],
-  ['arrival', 'Arrival date'], ['departure', 'Departure date'], ['expDeparture', 'Expected departure date'], ['fileName', 'File name in export'], ['status', 'Status in web form'], ['signedPdf', 'Signed PDF in web form'], ['screenshot', 'Exam list screenshot (file name)'], ['activityType', 'Type of first academic activity'], ['lastActivity', 'Type of last academic activity'], ['comment', 'Comment'],
+  ['arrival', 'Arrival date'], ['departure', 'Departure date'], ['expDeparture', 'Expected departure date'], ['fileName', 'File name in export'], ['status', 'Status in web form'], ['signedPdf', 'Signed PDF in web form'], ['screenshot', 'Exam list screenshot (file name)'], ['activityType', 'Type of first academic activity'], ['lastActivity', 'Type of last academic activity'], ['noAnchors', 'Could not add anchors (web form)'], ['noAnchorsReason', 'Reason: no anchors'], ['comment', 'Comment'],
 ];
 const DATE_FIELDS = ['arrival', 'departure', 'expDeparture'];
 const SELECT_LABELS = {
@@ -34,6 +34,8 @@ const SELECT_LABELS = {
 };
 const PROOF_RE = /\.(png|jpe?g|gif)$/i;
 const GUESS = [
+  ['noAnchorsReason', /^noanchorsreason$|why .*anchors|reason.*anchors/i],
+  ['noAnchors', /^noanchors$|could not add anchors|cannot add anchors/i],
   ['id', /^(id|entry ?id|#|_?id|record ?id)$/i],
   ['homeId', /home.*(id|number)|id.*home/i],
   ['studentId', /student ?number|matrikel|matr|tum.*(id|number)|student ?id/i],
@@ -304,7 +306,7 @@ function rejectionMail(e) {
 // ---------------------------------------------------------------------------
 const STATUS = {
   ok: ['Ready', 'st-ok'], warning: ['Ready – check notes', 'st-warn'], rejected: ['Rejected', 'st-bad'],
-  error: ['Staff action needed', 'st-err'], busy: ['Working …', 'st-busy'],
+  error: ['Staff action needed', 'st-err'], busy: ['Working …', 'st-busy'], manual: ['By hand – no anchors', 'st-err'],
 };
 function statusBadge(e) {
   if (!e.file) return h('span', { class: 'badge st-none' }, 'No PDF');
@@ -355,14 +357,15 @@ function renderTable() {
       h('td', {}, actions),
     ));
   });
-  const counts = { ready: 0, rej: 0, err: 0 };
+  const counts = { ready: 0, rej: 0, err: 0, manual: 0 };
   for (const e of entries) {
     if (!e.result) continue;
     if (READY.includes(e.result.status)) counts.ready++;
     else if (e.result.status === 'rejected') counts.rej++;
     else if (e.result.status === 'error') counts.err++;
+    else if (e.result.status === 'manual') counts.manual++;
   }
-  $('#summary').textContent = `${entries.length} entries · ${counts.ready} ready · ${counts.rej} rejected · ${counts.err} need staff action · ${entries.filter((e) => e.checked).length} checked`;
+  $('#summary').textContent = `${entries.length} entries · ${counts.ready} ready · ${counts.rej} rejected · ${counts.err} need staff action · ${counts.manual} by hand · ${entries.filter((e) => e.checked).length} checked`;
 }
 
 function renderLoose() {

@@ -7,17 +7,24 @@ Every home university sends its own form. Instead of filling in each form by han
 - **One HTML file.** No installation, no server. Open `dist/confirmation-tool.html` in Edge, Chrome or Firefox.
 - **Offline and private.** A Content Security Policy blocks all network access. Student data never leaves the computer.
 - **Runs on old laptops.** No AI model, no GPU: anchors make the job deterministic.
+- **Self-check for students.** `dist/self-check.html` runs the same checks in the student's browser, with example data, before the upload. Fewer rejections, fewer emails.
 
 ## Features
 
 - Detects anchors in page text (Word → PDF), in PDF form fields and in text boxes added with free PDF viewers (Edge, Firefox, Acrobat Reader, macOS Preview), also on scanned forms.
 - Automatic rejection with a clear reason for the student: missing or misspelled anchors, missing data, dates in the future, departure before arrival, arrival before the semester start or dates after the semester end (configurable start dates for winter and summer semester; "academic year" covers both), a departure without proof of the last exam (optional), or a single signature for a stay that has not ended yet.
+- Small mistakes are tolerated: a clear typo in an anchor name (`#LASNAME#`) or a missing `#` at the end (`#ARRIVAL`) is read correctly and marked for review. Unclear cases are still rejected.
+- Escape hatch: if the web form says the student could not add anchors, the entry is shown as *By hand – no anchors* with the reason, not rejected.
 - `#X#` for checkboxes: the student types it at the box that applies, the tool writes an X. Real checkboxes in fillable PDFs are ticked by the student and kept; the review lists them.
 - `:FILLED` for fields that are already filled in, `:ARR` / `:DEP` for forms with separate arrival and departure parts. The arrival part is signed first. After the stay, the same PDF is completed.
 - Fits values into table cells and next to punctuation, chooses a stamp position that covers as little text as possible, and adds "p.p." for people who sign on behalf of someone else.
 - Unicode names (for example Łukasz, Ğür) with an embedded font.
 - Output: **digitally signed PDF** (PKCS#7 detached, SHA-256, from your personal `.p12` / `.pfx` certificate). Optional setting to refuse processing without a certificate. Fallback without certificate: PDF locked with an owner password (AES-256).
 - Review screen with all written values marked. Results as a ZIP file plus `results.csv`.
+
+## Student self-check
+
+`dist/self-check.html` is a second single HTML file for students. They choose the request type, drop their PDF, and see at once which anchors are missing or misspelled, plus a preview of the filled form with example data. It uses the same checking code as the staff tool and works offline; the PDF never leaves the student's computer. Offer it as a download on your web form page.
 
 ## Quick start
 

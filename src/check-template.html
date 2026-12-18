@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src blob: data:">
+<title>Anchor Self-Check</title>
+<style>
+:root { --blue:#3070b3; --blue-d:#14519a; --ink:#1d2530; --muted:#5d6878; --line:#d9dee5; --bg:#f5f7fa; --ok:#1d7a46; --ok-bg:#e7f6ed; --warn:#8a4b00; --warn-bg:#fff5e0; --bad:#b42318; --bad-bg:#fdecea; }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.5 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+header { background:#fff; border-bottom:1px solid var(--line); padding:14px 24px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+header h1 { font-size:19px; margin:0; color:var(--blue-d); }
+header .tag { font-size:12.5px; color:var(--ok); background:var(--ok-bg); border-radius:10px; padding:2px 10px; }
+main { max-width:1180px; margin:0 auto; padding:22px 24px 60px; }
+.intro { max-width:760px; margin:0 0 18px; }
+.intro p { margin:6px 0; }
+.grid { display:grid; grid-template-columns: 380px 1fr; gap:22px; align-items:start; }
+.card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px; margin-bottom:16px; }
+.card h2 { font-size:16px; margin:0 0 10px; }
+.n { display:inline-block; width:24px; height:24px; border-radius:50%; background:var(--blue); color:#fff; text-align:center; font-size:13px; line-height:24px; margin-right:8px; }
+.types label { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; cursor:pointer; }
+.types label:has(input:checked) { border-color:var(--blue); background:#eef4fb; }
+.types small { display:block; color:var(--muted); font-size:13px; }
+.dz { border:2px dashed #b8c3d1; border-radius:10px; padding:26px 14px; text-align:center; color:var(--muted); cursor:pointer; background:#fafbfc; }
+.dz.over { border-color:var(--blue); background:#eef4fb; }
+.dz input { display:none; }
+.dz strong { color:var(--blue-d); }
+.verdict { border-radius:10px; padding:16px 18px; margin-bottom:14px; }
+.verdict h2 { margin:0 0 4px; font-size:19px; }
+.verdict p { margin:4px 0; }
+.v-ok { background:var(--ok-bg); border:1px solid #9fd8b6; } .v-ok h2 { color:var(--ok); }
+.v-bad { background:var(--bad-bg); border:1px solid #f3b4ad; } .v-bad h2 { color:var(--bad); }
+.v-busy { background:#eef4fb; border:1px solid #b9cfe9; }
+.list { margin:8px 0 0; padding-left:20px; }
+.list li { margin:5px 0; }
+.box { border-radius:8px; padding:10px 14px; margin:10px 0; }
+.b-warn { background:var(--warn-bg); border:1px solid #f0cf8f; }
+.b-warn h3 { color:var(--warn); }
+.b-info { background:#f3f6fa; border:1px solid var(--line); }
+.box h3 { font-size:14.5px; margin:0 0 4px; }
+code { background:#eef1f5; padding:1px 5px; border-radius:4px; font-size:13.5px; }
+.pages { display:flex; flex-direction:column; gap:14px; align-items:center; }
+.pagewrap { position:relative; box-shadow:0 1px 4px rgba(0,0,0,.18); background:#fff; }
+.mark { position:absolute; border:2px solid #e8b100; background:rgba(255,214,0,.18); border-radius:2px; pointer-events:none; }
+.legend { font-size:13px; color:var(--muted); margin:6px 0 12px; }
+.muted { color:var(--muted); }
+.small { font-size:13px; }
+details summary { cursor:pointer; color:var(--blue-d); font-weight:600; }
+table.kv { border-collapse:collapse; width:100%; font-size:13.5px; margin-top:6px; }
+table.kv th, table.kv td { text-align:left; vertical-align:top; padding:4px 6px; border-bottom:1px solid #eef0f3; }
+table.kv th { white-space:nowrap; font-weight:600; }
+footer { color:var(--muted); font-size:12.5px; margin-top:26px; }
+@media (max-width: 900px) { .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Anchor Self-Check</h1>
+  <span class="tag">Your PDF stays on your computer – nothing is uploaded</span>
+</header>
+<main>
+  <div class="intro">
+    <p>Check your form <strong>before</strong> you upload it. This page reads the anchors in your PDF (for example <code>#FULLNAME#</code>), tells you what is missing or misspelled, and shows how the form will look after we fill it in – with example data.</p>
+    <p class="muted small">This check only looks at the anchors in your PDF. Your dates and other data are checked by the web form when you submit.</p>
+  </div>
+  <div class="grid">
+    <div>
+      <section class="card">
+        <h2><span class="n">1</span>What do you request?</h2>
+        <div class="types" id="types">
+          <label><input type="radio" name="rt" value="arrival" checked><span><strong>Confirmation of Arrival</strong><small>Your form confirms your arrival.</small></span></label>
+          <label><input type="radio" name="rt" value="departure"><span><strong>Confirmation of Departure / Stay</strong><small>Your form confirms your departure or your whole stay (one signature).</small></span></label>
+          <label><input type="radio" name="rt" value="both"><span><strong>Arrival and departure in one document</strong><small>Your form has two signature fields: one for arrival, one for departure.</small></span></label>
+        </div>
+      </section>
+      <section class="card">
+        <h2><span class="n">2</span>Choose your PDF</h2>
+        <div class="dz" id="dz"><span><strong>Drop your PDF here</strong><br>or click to choose</span><input type="file" id="inPdf" accept="application/pdf,.pdf"></div>
+        <p class="small muted" id="fileInfo"></p>
+      </section>
+      <details class="card" id="anchorList"><summary>Anchor list</summary></details>
+    </div>
+    <div>
+      <div id="result"><div class="card muted">The result appears here.</div></div>
+      <div class="pages" id="pages"></div>
+    </div>
+  </div>
+  <footer>Anchor Self-Check <span id="version"></span>. Runs completely in your browser and works offline. Embedded: pdf.js (Apache-2.0), pdf-lib fork @cantoo/pdf-lib (MIT), fontkit (MIT), Liberation Sans font (SIL OFL 1.1).</footer>
+</main>
+<script>window.__PDFJS_WORKER_B64 = "/*WORKER*/"; window.__FONT_B64 = "/*FONT*/";</script>
+<script type="module">/*BUNDLE*/</script>
+</body>
+</html>

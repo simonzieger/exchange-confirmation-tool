@@ -8,7 +8,7 @@ import forge from 'node-forge';
 import signpdf from '@signpdf/signpdf';
 import { P12Signer } from '@signpdf/signer-p12';
 
-export const TOOL_VERSION = '0.3.0';
+export const TOOL_VERSION = '0.4.0';
 const META_KEY = 'ConfirmationToolData'; // catalog entry -> stream with JSON
 const META_KEY_OLD = 'TUMConfirmationData'; // read only (prototype files)
 
@@ -66,11 +66,66 @@ export const ALIASES = {
   GIVENNAME: 'FIRSTNAME', MATRIKEL: 'STUDENTID', MATRICULATION: 'STUDENTID',
   ERASMUSCODE: 'ERASMUS', SIGNATURE: 'STAMP', SIGN: 'STAMP', SIGNDATE: 'DATE', TODAY: 'DATE',
   UNIVERSITY: 'HOMEUNI', HOMEUNIVERSITY: 'HOMEUNI', HOSTUNIVERSITY: 'HOSTUNI', PROGRAM: 'PROGRAMME',
+  ARRIVALDATE: 'ARRIVAL', DEPARTUREDATE: 'DEPARTURE', STUDENTNUMBER: 'STUDENTID', MATRICULATIONNUMBER: 'STUDENTID',
+  FIRSTNAMES: 'FIRSTNAME', FULLNAMES: 'FULLNAME', CROSS: 'X', CHECK: 'X',
 };
 const MODIFIERS = ['FILLED', 'ARR', 'DEP'];
 const ANCHOR_RE = /#\s*([A-Za-z]{2,20}|[Xx])\s*((?::\s*[A-Za-z]+\s*)*)#/g;
 const STRAY_RE = /#\s*([A-Za-z]{3,20})(?![A-Za-z\s:]*#)/g;
 
+// Edit distance with swapped neighbours (optimal string alignment)
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const c = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+// Closest word from a list, only if it is clearly one word (no tie).
+function closest(word, words, map = (w) => w) {
+  if (word.length < 3) return null;
+  const limit = word.length >= 7 ? 2 : 1;
+  let best = Infinity; let hits = new Set();
+  for (const w of words) {
+    const dist = editDistance(word, w);
+    if (dist < best) { best = dist; hits = new Set([map(w)]); } else if (dist === best) hits.add(map(w));
+  }
+  return best <= limit && hits.size === 1 ? [...hits][0] : null;
+}
+
+const KEY_WORDS = () => Object.keys(ANCHORS).filter((k) => k !== 'X').concat(Object.keys(ALIASES));
+
+/** Name of an anchor -> its key. Clear typos are corrected (fixed: 'typo'). */
+export function resolveKey(word) {
+  const w = word.toUpperCase();
+  if (ANCHORS[w]) return { key: w };
+  if (ALIASES[w]) return { key: ALIASES[w] };
+  if (w.length < 4) return { key: w };
+  const k = closest(w, KEY_WORDS(), (x) => ALIASES[x] || x);
+  return k ? { key: k, fixed: 'typo' } : { key: w };
+}
+
+function resolveMods(list) {
+  let fixed = false;
+  const mods = list.map((m) => {
+    if (MODIFIERS.includes(m)) return m;
+    const c = closest(m, MODIFIERS);
+    if (c) { fixed = true; return c; }
+    return m;
+  });
+  return { mods, fixed };
+}
+
+/**
+ * All anchors in a text, with position. Small mistakes are corrected and marked:
+ * a clear typo in the name (#LASNAME#) and a missing # at the end (#ARRIVAL).
+ */
 export function parseAnchors(text) {
   const out = [];
   if (!text) return out;
@@ -78,22 +133,41 @@ export function parseAnchors(text) {
   let m;
   while ((m = re.exec(text))) {
     const raw = m[0];
-    let key = m[1].toUpperCase();
-    if (ALIASES[key]) key = ALIASES[key];
-    const mods = m[2] ? m[2].split(':').map((s) => s.trim().toUpperCase()).filter(Boolean) : [];
-    out.push({ raw, key, mods, start: m.index, end: m.index + raw.length });
+    const r = resolveKey(m[1]);
+    const mm = resolveMods(m[2] ? m[2].split(':').map((x) => x.trim().toUpperCase()).filter(Boolean) : []);
+    const a = { raw, key: r.key, mods: mm.mods, start: m.index, end: m.index + raw.length };
+    if (r.fixed || mm.fixed) { a.fixed = 'typo'; a.typed = raw; }
+    out.push(a);
   }
-  return out;
+  // missing # at the end: "#ARRIVAL" followed by a space, punctuation or the end of the text
+  const cleaned = text.replace(new RegExp(ANCHOR_RE.source, 'g'), (x) => ' '.repeat(x.length));
+  const re2 = new RegExp(STRAY_RE.source, 'g');
+  while ((m = re2.exec(cleaned))) {
+    const r = resolveKey(m[1]);
+    if (!ANCHORS[r.key] || r.key === 'X') continue;
+    const raw = text.slice(m.index, m.index + m[0].length);
+    out.push({ raw, key: r.key, mods: [], start: m.index, end: m.index + raw.length, fixed: 'closing', typed: raw });
+  }
+  return out.sort((p, q) => p.start - q.start);
 }
 
+/** Replace every anchor in a text (same anchors as parseAnchors). */
+function replaceAnchors(text, fn) {
+  const list = parseAnchors(text);
+  let out = ''; let pos = 0;
+  for (const p of list) { out += text.slice(pos, p.start) + fn(p.raw, p); pos = p.end; }
+  return out + text.slice(pos);
+}
+const stripAnchors = (text) => replaceAnchors(text, () => ' ');
+
 function strayAnchors(text) {
-  const cleaned = text.replace(ANCHOR_RE, ' ');
+  const cleaned = stripAnchors(text);
   const out = [];
-  STRAY_RE.lastIndex = 0;
+  const re = new RegExp(STRAY_RE.source, 'g');
   let m;
-  while ((m = STRAY_RE.exec(cleaned))) {
+  while ((m = re.exec(cleaned))) {
     const w = m[1].toUpperCase();
-    const known = Object.keys(ANCHORS).concat(Object.keys(ALIASES)).some((k) => k.startsWith(w) || w.startsWith(k));
+    const known = Object.keys(ANCHORS).concat(Object.keys(ALIASES)).some((k) => k.length > 1 && (k.startsWith(w) || w.startsWith(k)));
     out.push({ token: m[0].trim(), known });
   }
   return out;
@@ -102,6 +176,12 @@ function strayAnchors(text) {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+/** Checkbox "I could not add anchors" in the web form export (true / yes / the label / 1). */
+export function noAnchorsTicked(record) {
+  const v = String((record && record.noAnchors) || '').trim();
+  return !!v && !/^(false|no|nein|0|off|-)$/i.test(v);
+}
+
 export function fmtDate(iso) {
   if (!iso) return '';
   const [y, m, d] = iso.split('-');
@@ -226,7 +306,7 @@ async function extractPageText(pdfjsLib, bytes, measure, password) {
     for (const line of pg.lines) {
       const found = parseAnchors(line.str);
       for (const s of strayAnchors(line.str)) stray.push({ ...s, page: pi });
-      texts.push(line.str.replace(ANCHOR_RE, ' '));
+      texts.push(stripAnchors(line.str));
       const nextVisibleX = (from) => {
         for (let j = from; j < line.str.length; j++) {
           const c = line.map[j];
@@ -348,7 +428,7 @@ function detectFieldsAndAnnots(doc) {
         else plain.push(val);
         continue;
       }
-      const rest = val.replace(ANCHOR_RE, ' ').trim();
+      const rest = stripAnchors(val).trim();
       if (rest) plain.push(rest);
       const widgets = field.acroField.getWidgets();
       let daSize = parseDA(field.acroField.getDefaultAppearance());
@@ -387,7 +467,7 @@ function detectFieldsAndAnnots(doc) {
       const found = parseAnchors(text);
       for (const s of strayAnchors(text)) stray.push({ ...s, page: pi });
       if (!found.length) { if (text.trim()) plain.push(text); continue; }
-      const rest = text.replace(ANCHOR_RE, ' ').trim();
+      const rest = stripAnchors(text).trim();
       if (rest) plain.push(rest);
       const rectArr = dict.lookup(PDFName.of('Rect'));
       const nums = rectArr instanceof PDFArray ? rectArr.asArray().map((n) => (n instanceof PDFNumber ? n.asNumber() : 0)) : [0, 0, 0, 0];
@@ -557,7 +637,7 @@ export async function checkSignatureIntegrity(bytes) {
  * @param {object} env       { pdfjsLib, fontkit, fontBytes, measure, today }
  */
 export async function processDocument(bytes, record, settings, env) {
-  const res = { status: 'ok', reasons: [], warnings: [], staffErrors: [], marks: [], output: null, phase: '', anchors: [] };
+  const res = { status: 'ok', reasons: [], warnings: [], staffErrors: [], marks: [], output: null, phase: '', anchors: [], corrected: [] };
   const today = env.today;
   if (settings.requireSignature && !env.signer) {
     res.status = 'error';
@@ -640,6 +720,11 @@ export async function processDocument(bytes, record, settings, env) {
     else res.warnings.push(`Text "${s.token}" looks like an anchor but is not one. Please check.`);
   }
   anchors = anchors.filter((a) => ANCHORS[a.key]);
+  if (anchors.length && noAnchorsTicked(record)) res.warnings.push('The student ticked "could not add anchors", but the PDF has anchors. The tool used them.');
+  for (const a of anchors.filter((x) => x.fixed)) {
+    res.corrected.push({ typed: a.typed, key: a.key, mods: a.mods, page: a.page + 1, why: a.fixed });
+    res.warnings.push(`${a.fixed === 'closing' ? 'Missing # at the end of' : 'Typo in'} "${a.typed}" (page ${a.page + 1}): read as #${[a.key, ...a.mods].join(':')}#. Please check this place.`);
+  }
 
   const has = (key, pred = () => true) => anchors.some((a) => a.key === key && pred(a));
   const open = (a) => !a.filled;
@@ -655,6 +740,12 @@ export async function processDocument(bytes, record, settings, env) {
     reject('We already signed the arrival part of your document. For the departure part, please upload exactly the PDF that we sent you after your arrival, without any changes.');
     return res;
   } else {
+    if (!anchors.length && noAnchorsTicked(record)) {
+      // escape hatch of the web form: the student could not add anchors
+      res.status = 'manual';
+      res.warnings.push(`The student could not add anchors${record.noAnchorsReason ? `. Reason: "${String(record.noAnchorsReason).trim()}"` : ''}. Please fill in and sign this form by hand.`);
+      return res;
+    }
     if (!anchors.length) {
       res.status = 'rejected';
       reject('We found no anchors in your PDF. Please type the anchors (for example #LASTNAME#) into the form digitally. Handwritten anchors do not work.');
@@ -944,8 +1035,7 @@ export async function processDocument(bytes, record, settings, env) {
     let stampHere = false;
     const keepHere = [];
     // replace each anchor in the text
-    text = text.replace(ANCHOR_RE, (raw) => {
-      const p = parseAnchors(raw)[0];
+    text = replaceAnchors(text, (raw, p) => {
       const a = list.find((x) => x.raw === raw && !x.used) || list.find((x) => x.raw === raw);
       if (a) a.used = true;
       if (!a || !ANCHORS[p.key]) return raw;
@@ -989,7 +1079,7 @@ export async function processDocument(bytes, record, settings, env) {
   for (const [name, list] of fieldGroups) {
     const field = form.getTextField(name);
     const a0 = list[0];
-    let val = a0.fieldValue.replace(ANCHOR_RE, (raw) => {
+    let val = replaceAnchors(a0.fieldValue, (raw) => {
       const a = list.find((x) => x.raw === raw && !x.used) || list.find((x) => x.raw === raw);
       if (a) a.used = true;
       if (!a) return raw;

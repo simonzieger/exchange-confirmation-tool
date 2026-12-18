@@ -83,6 +83,8 @@ Choose "Arrival and departure (one document)" in the web form. We sign the arriv
 
 **Your form has checkboxes** (for example "Studies" or "Traineeship"). Type `#X#` at the box that applies to you: replace the empty box ☐ with `#X#`, or type it directly on the box. We write an X there. Do not tick the box yourself. Your PDF has real checkboxes that you can click? Then click the correct box yourself. In a form with an arrival part and a departure part, use `#X:ARR#` or `#X:DEP#`.
 
+**You really cannot add anchors** (for example, the PDF is protected and your home university has no editable version). Upload the form without anchors, tick "I could not add anchors" in the web form and tell us why. We then fill it in by hand. This takes longer.
+
 **Your form has only one signature for the whole stay** (for example "from … to …"). We can sign it only after your last academic activity. Submit it then, as a confirmation of departure / stay.
 
 ## Step 2 – How to type anchors (free tools)
@@ -97,7 +99,9 @@ Do not protect the PDF with a password.
 
 ## Step 3 – Check and upload
 
-Before you upload, open your saved PDF again and check:
+**Use the Anchor Self-Check.** Download it from the web form page, open it in your browser and drop your PDF into it. It shows at once what is missing or misspelled, and how your form will look after we fill it in. Your PDF stays on your computer. Green result? Then upload your PDF.
+
+Also check:
 
 - [ ] All anchors are visible in the saved file.
 - [ ] Each anchor has a `#` at the start and at the end.
