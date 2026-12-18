@@ -4,7 +4,9 @@ import fontkit from '@cantoo/fontkit';
 import { zipSync, strToU8 } from 'fflate';
 import {
   processDocument, ANCHORS, ALIASES, parseDate, fmtDate, isoLocal, normalizeRequestType, outputName, TOOL_VERSION, readCertificate,
+  FIRST_ACTIVITIES, LAST_ACTIVITIES, verifyExamList, autoCheck,
 } from './core.js';
+import { ocrAvailable, ocrText } from './ocr.js';
 
 // ---------------------------------------------------------------------------
 // Boot: inline worker and font
@@ -29,8 +31,8 @@ const FIELDS = [
 const DATE_FIELDS = ['arrival', 'departure', 'expDeparture'];
 const SELECT_LABELS = {
   semester: { winter: 'Winter semester', summer: 'Summer semester', year: 'Academic year' },
-  activityType: { orientation: 'Orientation week', language: 'Language course', welcome: 'Information / welcome event', studentcard: 'Picking up the student card', lecture: 'First lecture or course', other: 'Other' },
-  lastActivity: { exam: 'Last exam in the regular exam period', thesis: 'Submission of thesis', course: 'Last lecture or course', other: 'Other' },
+  activityType: { ...FIRST_ACTIVITIES, other: 'Other' },
+  lastActivity: { ...LAST_ACTIVITIES },
 };
 const PROOF_RE = /\.(png|jpe?g|gif)$/i;
 const GUESS = [
@@ -80,6 +82,7 @@ const DEFAULT_SETTINGS = {
   summerStart: '',
   requireExamProof: false,
   requireSelfCheckCode: false,
+  autoCheck: false,
   requireSignature: false,
   mailSignature: '',
 };
@@ -261,9 +264,48 @@ async function processEntry(e) {
     console.error(err);
     e.result = { status: 'error', reasons: [], warnings: [], staffErrors: ['Unexpected error: ' + err.message], marks: [] };
   }
-  e.checked = false;
+  e.checked = false; e.autoChecked = false;
+  await runAutoCheck(e);
   renderTable();
 }
+
+// ---------------------------------------------------------------------------
+// Automatic check: first activity (arrival) and exam list read by OCR (departure)
+// ---------------------------------------------------------------------------
+async function examListText(proof) {
+  if (proof.type === 'image') return ocrText(new Blob([proof.bytes]));
+  const d = await pdfjsLib.getDocument({ data: proof.bytes.slice(0), isEvalSupported: false }).promise;
+  const pg = await d.getPage(1);
+  const vp = pg.getViewport({ scale: 2.2 });
+  const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+  await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+  d.destroy();
+  return ocrText(cv);
+}
+const isDeparturePart = (e) => e.result && (e.result.phase === 'departure-done' || (e.result.phase === 'done' && ['departure', 'both'].includes(e.record.requestType)));
+async function runAutoCheck(e) {
+  e.exam = null; e.auto = null;
+  const res = e.result;
+  if (!res || !res.output) return;
+  if (isDeparturePart(e) && e.proof) {
+    if (!ocrAvailable()) e.exam = { verified: false, notes: ['This build has no text recognition for the exam list.'] };
+    else {
+      try {
+        e.result = { ...res, busyNote: 'Reading the exam list …' };
+        renderTable();
+        const text = await examListText(e.proof);
+        e.exam = { ...verifyExamList(text, e.record, today()), text };
+      } catch (err) {
+        console.error(err);
+        e.exam = { verified: false, notes: ['The exam list could not be read: ' + err.message] };
+      }
+      e.result = res;
+    }
+  }
+  e.auto = autoCheck(e.record, res, e.exam);
+  if (settings.autoCheck && e.auto.auto) { e.checked = true; e.autoChecked = true; }
+}
+
 async function processAll() {
   const btn = $('#btnProcess'); btn.disabled = true;
   for (const e of entries) if (e.file) await processEntry(e);
@@ -294,7 +336,7 @@ function resultsCSV() {
   for (const e of entries) {
     const r = e.result || {};
     lines.push([e.record.id, e.record.lastName, e.record.firstName, e.record.requestType, e.file?.name, r.status || 'not processed', r.phase,
-      e.checked ? 'yes' : 'no', r.output ? outputName(e.record, r.phase) : '', (r.reasons || []).join(' | '), [...(r.staffErrors || []), ...(r.warnings || [])].join(' | ')].map(esc).join(';'));
+      e.checked ? (e.autoChecked ? 'automatically' : 'yes') : 'no', r.output ? outputName(e.record, r.phase) : '', (r.reasons || []).join(' | '), [...(r.staffErrors || []), ...(r.warnings || [])].join(' | ')].map(esc).join(';'));
   }
   return '﻿' + lines.join('\r\n');
 }
@@ -354,7 +396,10 @@ function renderTable() {
       h('td', {}, TYPE_LABEL[r.requestType] || h('span', { class: 'm-warn' }, 'unknown')),
       h('td', { class: 'small' }, dates),
       h('td', { class: 'small' }, fileCell, needsProof(r) ? h('div', { class: e.proof ? 'ok-text' : 'm-warn' }, e.proof ? `Exam list: ${e.proof.name}` : 'Exam list: not loaded') : null),
-      h('td', {}, statusBadge(e), e.checked ? h('div', { class: 'small ok-text' }, '✓ checked') : null),
+      h('td', {}, statusBadge(e),
+        e.checked ? h('div', { class: 'small ok-text', title: e.autoChecked && e.auto ? e.auto.why.join('\n') : '' }, e.autoChecked ? '✓ checked automatically' : '✓ checked') : null,
+        !e.checked && res && res.busyNote ? h('div', { class: 'small muted' }, res.busyNote) : null,
+        !e.checked && e.auto && !e.auto.auto && res && res.status === 'ok' ? h('div', { class: 'small m-warn', title: e.auto.missing.join('\n') }, 'Check by hand: ' + e.auto.missing[0]) : null),
       h('td', {}, msgs),
       h('td', {}, actions),
     ));
@@ -391,7 +436,7 @@ function renderLooseProofs(box) {
   box.append(h('div', { class: 'loose-title' }, `${looseProofs.length} exam list screenshot(s) not assigned:`));
   looseProofs.forEach((f, k) => {
     box.append(h('div', { class: 'loose-item' }, h('span', { class: 'file' }, f.name),
-      h('select', { onchange: (ev) => { const e = entries.find((x) => x.uid === +ev.target.value); if (!e) return; e.proof = looseProofs.splice(k, 1)[0]; render(); } },
+      h('select', { onchange: (ev) => { const e = entries.find((x) => x.uid === +ev.target.value); if (!e) return; e.proof = looseProofs.splice(k, 1)[0]; render(); runAutoCheck(e).then(renderTable); } },
         h('option', { value: '' }, 'Assign as exam list of …'), entries.map((e) => h('option', { value: e.uid }, `${e.record.lastName}, ${e.record.firstName}`))),
       h('button', { class: 'link danger', onclick: () => { looseProofs.splice(k, 1); render(); } }, 'Remove')));
   });
@@ -492,11 +537,22 @@ async function openPreview(e) {
     side.append(list);
   }
   if (res && res.signed) side.append(h('p', { class: 'small ok-text' }, `✎ Digitally signed by ${signer ? signer.info.name : 'the certificate in use'}.`));
+  if (e.auto) {
+    side.append(h('h3', {}, 'Automatic check'),
+      e.auto.auto ? h('p', { class: 'small ok-text' }, '✓ Everything fits. ' + e.auto.why.join(' · ')) : h('div', { class: 'msgs' }, e.auto.missing.map((x) => h('div', { class: 'm-warn' }, x))));
+  }
   if (needsProof(r)) {
     side.append(h('h3', {}, 'Exam list (proof of the last academic activity)'),
       h('table', { class: 'kv' },
         h('tr', {}, h('th', {}, 'Departure date in the web form'), h('td', {}, h('strong', {}, r.departure ? fmtDate(r.departure) : '–'))),
         r.lastActivity ? h('tr', {}, h('th', {}, 'Last activity'), h('td', {}, r.lastActivity)) : null));
+    if (e.exam) {
+      side.append(h('table', { class: 'kv' },
+        h('tr', {}, h('th', {}, 'Read from the exam list'), h('td', {}, e.exam.verified ? h('strong', { class: 'ok-text' }, '✓ fits the web form') : h('strong', { class: 'm-warn' }, 'does not fit – please check'))),
+        e.exam.lastExam !== undefined ? h('tr', {}, h('th', {}, 'Last exam date found'), h('td', {}, e.exam.lastExam ? fmtDate(e.exam.lastExam) : '–')) : null,
+        e.exam.nameFound !== undefined ? h('tr', {}, h('th', {}, 'Family name found'), h('td', {}, e.exam.nameFound ? 'yes' : 'no')) : null));
+      if (e.exam.notes && e.exam.notes.length) side.append(h('div', { class: 'msgs' }, e.exam.notes.map((x) => h('div', { class: 'm-warn' }, x))));
+    }
     if (!e.proof) side.append(h('div', { class: 'msgs' }, h('div', { class: 'm-warn' }, 'No exam list loaded. Drop the screenshot file into step 2 to see it here.')));
     else if (e.proof.type === 'image') {
       const url = URL.createObjectURL(new Blob([e.proof.bytes]));
@@ -610,6 +666,8 @@ function openSettings() {
       ...field('summerStart', 'Summer semester starts (MM-DD)', 'text', 'Optional, e.g. 04-01. The year is the second year of the academic year (2026/27 → 2027).'),
       h('label', {}, 'Require exam list for departure'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireExamProof, onchange: (ev) => { s.requireExamProof = ev.target.checked; } }),
         h('span', { class: 'small muted' }, ' Reject departure / stay requests without the exam list screenshot (column "Exam list screenshot"). Not checked for arrival only.')),
+      h('label', {}, 'Mark as checked automatically'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.autoCheck, onchange: (ev) => { s.autoCheck = ev.target.checked; } }),
+        h('span', { class: 'small muted' }, ' A document is marked as checked without review when the tool found nothing to note and: for arrival, the first activity is one of the choices of the web form; for departure, the exam list (read offline) shows the family name and a last exam date that fits the departure date.')),
       h('label', {}, 'Require self-check code'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireSelfCheckCode, onchange: (ev) => { s.requireSelfCheckCode = ev.target.checked; } }),
         h('span', { class: 'small muted' }, ' Reject PDFs without a matching code from the Anchor Self-Check (column "Self-check code"). Not checked when the student could not add anchors.')),
       ...field('earliestDate', 'Earliest allowed arrival date (fixed)', 'date', 'Optional. One fixed date for all entries. Usually leave empty and use the semester starts.'),

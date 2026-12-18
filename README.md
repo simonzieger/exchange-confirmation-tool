@@ -7,6 +7,7 @@ Every home university sends its own form. Instead of filling in each form by han
 - **One HTML file.** No installation, no server. Open `dist/confirmation-tool.html` in Edge, Chrome or Firefox.
 - **Offline and private.** A Content Security Policy blocks all network access. Student data never leaves the computer.
 - **Runs on old laptops.** No AI model, no GPU: anchors make the job deterministic.
+- **Automatic check.** Optional: a document is marked as checked without review when nothing is to note and, for arrival, the first activity is one of the choices of the web form; for departure, the exam list screenshot – read offline with Tesseract OCR inside the HTML file – shows the family name and a last exam date that fits the departure date. Anything unclear stays for a person; OCR never rejects a student.
 - **Self-check for students.** `dist/self-check.html` runs the same checks in the student's browser, with example data, before the upload. Fewer rejections, fewer emails.
 
 ## Features

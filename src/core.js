@@ -8,7 +8,7 @@ import forge from 'node-forge';
 import signpdf from '@signpdf/signpdf';
 import { P12Signer } from '@signpdf/signer-p12';
 
-export const TOOL_VERSION = '0.5.0';
+export const TOOL_VERSION = '0.6.0';
 const META_KEY = 'ConfirmationToolData'; // catalog entry -> stream with JSON
 const META_KEY_OLD = 'TUMConfirmationData'; // read only (prototype files)
 
@@ -1290,4 +1290,117 @@ export function outputName(record, phase) {
   const clean = (s) => String(s || '').replace(/[ŁłØøĐđßÆæŒœÞþıĦħ]/g, (c) => TR[c]).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9-]+/g, '_').replace(/^_|_$/g, '');
   const kind = phase === 'arrival-done' ? 'Arrival' : (record.requestType === 'arrival' ? 'Arrival' : (record.requestType === 'departure' ? 'Departure' : 'Stay'));
   return `${clean(record.lastName) || 'Unknown'}_${clean(record.firstName)}_${kind}_signed.pdf`;
+}
+
+// ---------------------------------------------------------------------------
+// Automatic check: first activity (arrival) and exam list (departure)
+// ---------------------------------------------------------------------------
+/** First academic activity at the host university: every choice of the web form is accepted as given. */
+export const FIRST_ACTIVITIES = {
+  orientation: 'Orientation / welcome days',
+  language: 'Language course',
+  welcome: 'Information or welcome event of the department',
+  studentcard: 'Picking up the student card',
+  enrolment: 'Enrolment appointment',
+  office: 'Meeting with the International Office or the exchange coordinator',
+  lecture: 'First lecture, exercise or course',
+  research: 'Start at a chair or research group (e.g. thesis)',
+};
+const FIRST_ACTIVITY_OLD = ['orientation week', 'information / welcome event', 'first lecture or course'];
+export const LAST_ACTIVITIES = {
+  exam: 'Last exam in the regular exam period',
+  thesis: 'Submission of thesis',
+  course: 'Last lecture or course',
+  other: 'Other',
+};
+const low = (v) => String(v ?? '').trim().toLowerCase();
+export function acceptedFirstActivity(v) {
+  const t = low(v);
+  return !!t && (Object.keys(FIRST_ACTIVITIES).includes(t) || Object.values(FIRST_ACTIVITIES).some((l) => l.toLowerCase() === t) || FIRST_ACTIVITY_OLD.includes(t));
+}
+export function lastActivityKind(v) {
+  const t = low(v);
+  for (const [k, l] of Object.entries(LAST_ACTIVITIES)) if (t === k || t === l.toLowerCase()) return k;
+  return t ? 'other' : '';
+}
+
+const plainText = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[łŁ]/g, 'l').replace(/[øØ]/g, 'o').toLowerCase();
+
+/** All dates in an OCR text (dd.mm.yyyy, dd/mm/yyyy, yyyy-mm-dd) as ISO strings. */
+export function datesInText(text) {
+  const out = [];
+  const t = String(text || '').replace(/[,;]/g, '.');
+  const add = (y, m, d) => {
+    y = +y; m = +m; d = +d;
+    if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCMonth() !== m - 1) return;
+    out.push(`${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+  };
+  let m;
+  const re1 = /\b(\d{1,2})\s?[./]\s?(\d{1,2})\s?[./]\s?(\d{4})\b/g;
+  while ((m = re1.exec(t))) add(m[3], m[2], m[1]);
+  const re2 = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+  while ((m = re2.exec(t))) add(m[1], m[2], m[3]);
+  return out;
+}
+
+/**
+ * Check the text of the exam list screenshot (from OCR) against the web form.
+ * Returns { verified, nameFound, lastExam, dates, notes }.
+ * verified: the family name is on it and the last exam date fits the departure date:
+ *  - last activity "exam": the last exam date is the departure date
+ *  - other last activities: no exam after the departure date
+ */
+export function verifyExamList(text, record, today) {
+  const notes = [];
+  const words = plainText(text).split(/[^a-z0-9]+/).filter(Boolean);
+  const nameWords = plainText(record.lastName).split(/[^a-z]+/).filter((w) => w.length >= 2);
+  const found = (w) => words.some((x) => x === w || (w.length >= 5 && Math.abs(x.length - w.length) <= 1 && editDistance(x, w) <= 1));
+  const nameFound = nameWords.length > 0 && nameWords.every(found);
+  if (!nameFound) notes.push(`Family name "${record.lastName}" not found on the exam list.`);
+  const dep = record.departure || '';
+  const lower = record.arrival ? addDaysISO(record.arrival, -200) : '2000-01-01';
+  const dates = [...new Set(datesInText(text))].filter((d) => d >= lower && (!today || d <= today)).sort();
+  const lastExam = dates.length ? dates[dates.length - 1] : '';
+  let dateOk = false;
+  const kind = lastActivityKind(record.lastActivity);
+  if (!dates.length) notes.push('No exam date found on the exam list.');
+  else if (!dep) notes.push('No departure date in the web form.');
+  else if (kind === 'exam') {
+    dateOk = lastExam === dep;
+    if (!dateOk) notes.push(`Last exam on the list: ${fmtDate(lastExam)}. Departure date in the web form: ${fmtDate(dep)}. They should be the same.`);
+  } else {
+    dateOk = lastExam <= dep;
+    if (!dateOk) notes.push(`Exam on ${fmtDate(lastExam)} is after the departure date ${fmtDate(dep)}.`);
+  }
+  return { verified: nameFound && dateOk, nameFound, lastExam, dates, notes };
+}
+function addDaysISO(iso, n) { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+
+/**
+ * Can this result be marked as checked without a person?
+ * Only when the tool found nothing to note, and:
+ *  - arrival (or the arrival part): the first activity is one of the choices of the web form
+ *  - departure / stay (or the departure part): the last activity is not "Other" and the exam list was verified
+ */
+export function autoCheck(record, res, exam) {
+  const why = []; const missing = [];
+  if (!res || res.status !== 'ok' || !res.output) return { auto: false, why, missing: ['The tool has notes or errors for this document.'] };
+  const type = record.requestType;
+  const needArrival = res.phase === 'arrival-done' || (res.phase === 'done' && (type === 'arrival' || type === 'both'));
+  const needDeparture = res.phase === 'departure-done' || (res.phase === 'done' && (type === 'departure' || type === 'both'));
+  if (needArrival) {
+    if (acceptedFirstActivity(record.activityType)) why.push(`First activity: ${record.activityType}`);
+    else missing.push('First activity is missing or not one of the choices.');
+  }
+  if (needDeparture) {
+    const kind = lastActivityKind(record.lastActivity);
+    if (!kind || kind === 'other') missing.push('Last activity is missing or "Other".');
+    if (!exam) missing.push('Exam list not read.');
+    else if (!exam.verified) missing.push(...exam.notes);
+    else why.push(`Exam list: name found, last exam ${fmtDate(exam.lastExam)}`);
+  }
+  if (!needArrival && !needDeparture) missing.push('Unknown request type.');
+  return { auto: missing.length === 0, why, missing };
 }

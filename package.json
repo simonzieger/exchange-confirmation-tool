@@ -8,8 +8,8 @@
   "author": "Simon Zieger",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/run_core.mjs && node test/run_sign.mjs && node test/run_guard.mjs && node test/run_cross.mjs && node test/run_tolerance.mjs",
-    "test:ui": "node test/ui_test.mjs && node test/ui_sign_test.mjs && node test/ui_check_test.mjs",
+    "test": "node test/run_core.mjs && node test/run_sign.mjs && node test/run_guard.mjs && node test/run_cross.mjs && node test/run_tolerance.mjs && node test/run_auto.mjs",
+    "test:ui": "node test/ui_test.mjs && node test/ui_sign_test.mjs && node test/ui_check_test.mjs && node test/ui_auto_test.mjs",
     "fixtures": "python3 test/make_docs.py test/fixtures && node test/make_pdfs.mjs test/fixtures",
     "cert": "sh test/make_cert.sh",
     "examples": "node test/make_examples.mjs",
@@ -26,8 +26,11 @@
     "pdfjs-dist": "^4.10.38"
   },
   "devDependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
     "esbuild": "^0.28.2",
     "marked": "^18.4.1",
-    "playwright-core": "^1.65.2"
+    "playwright-core": "^1.65.2",
+    "tesseract.js": "5.1.1",
+    "tesseract.js-core": "5.1.1"
   }
 }

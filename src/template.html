@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src blob: data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src blob: data:">
 <title>Exchange Confirmation Tool</title>
 <style>
 :root { --blue:#3070b3; --blue-d:#14519a; --ink:#1d2530; --muted:#667085; --line:#d9dee5; --bg:#f5f7fa; --ok:#1d7a46; --warn:#a15c00; --bad:#b42318; --err:#5b4a8a; --part:#1f5fa8; }
@@ -124,10 +124,10 @@ code { background:#f0f3f7; padding:0 4px; border-radius:3px; }
   </table>
   <footer>
     Prototype. The tool only reads the files you choose and keeps all data in this browser tab. Closing the tab deletes the entries. Settings (host data, stamp, profiles, owner password) are stored in this browser.
-    Embedded: pdf.js (Apache-2.0), pdf-lib fork @cantoo/pdf-lib (MIT), fontkit (MIT), fflate (MIT), @signpdf (MIT), node-forge (BSD-3/GPL-2), Liberation Sans font (SIL OFL 1.1).
+    Embedded: pdf.js (Apache-2.0), pdf-lib fork @cantoo/pdf-lib (MIT), fontkit (MIT), fflate (MIT), @signpdf (MIT), node-forge (BSD-3/GPL-2), Tesseract OCR with tesseract.js and the English model (Apache-2.0), Liberation Sans font (SIL OFL 1.1).
   </footer>
 </main>
-<script>window.__PDFJS_WORKER_B64 = "/*WORKER*/"; window.__FONT_B64 = "/*FONT*/";</script>
+<script>window.__PDFJS_WORKER_B64 = "/*WORKER*/"; window.__OCR_WORKER_B64 = "/*OCRWORKER*/"; window.__OCR_CORE_B64 = "/*OCRCORE*/"; window.__OCR_ENG_B64 = "/*OCRENG*/"; window.__FONT_B64 = "/*FONT*/";</script>
 <script type="module">/*BUNDLE*/</script>
 </body>
 </html>
