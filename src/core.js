@@ -1370,17 +1370,38 @@ export function datesInText(text) {
 }
 
 // Retakes: a retake is never the last academic activity. Signs of a retake:
-// a word on the line of the exam, or an exam date in the retake period (from these days on, MM-DD).
-// Defaults: start of the TUM retake periods (variant A, usual at CIT): 29.03.2027 (WiSe 2026/27) and 28.09.2026 (SoSe 2026).
-// They move by a few days every year: update them in the settings from the official exam periods.
-export const RETAKE_DEFAULTS = { winterRetakeFrom: '03-29', summerRetakeFrom: '09-28' };
+// a word on the line of the exam, or an exam date in the retake period.
+// Rule (TUM variant A, CIT Informatics/Mathematics): the retake period starts on the Monday two weeks before
+// the first lecture day of the next semester and ends on the Saturday of the first lecture week.
+// Checked: lectures 13.04.2026 -> retakes 30.03.-18.04.2026; 12.10.2026 -> 28.09.-17.10.2026; 12.04.2027 -> 29.03.-17.04.2027.
+// The lecture start itself is set every year by the TUM president's circular (it depends on Easter etc.).
+export const KNOWN_LECTURE_STARTS = ['2025-10-13', '2026-04-13', '2026-10-12', '2027-04-12'];
 const RETAKE_WORDS = /wiederhol|retake|re-take|resit|re-sit|repeat|nachhol|nachpr[uü]f|zweittermin|zweitversuch|2\s?\.?\s?(termin|versuch|attempt|pr[uü]fung)|second\s+(attempt|exam|date|sitting)|2nd\s+(attempt|exam|sitting)/i;
-/** Is this exam date in a retake period? Winter: from winterRetakeFrom to 30 April. Summer: from summerRetakeFrom to 31 October. */
+// Only for semesters whose lecture start is not known yet (MM-DD, from this day to 30 April / 31 October):
+export const RETAKE_DEFAULTS = { winterRetakeFrom: '03-29', summerRetakeFrom: '09-28' };
+const isoDay = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000;
+export function lectureStarts(settings = {}) {
+  const extra = Array.isArray(settings.lectureStarts) ? settings.lectureStarts : String(settings.lectureStarts || '').split(/[\s,;]+/);
+  return [...new Set([...KNOWN_LECTURE_STARTS, ...extra.map((x) => parseDate(x) || '').filter(Boolean)])].sort();
+}
+/** Is this exam date in a retake period? Returns true/false; uses the MM-DD fallback when the next lecture start is not known. */
 export function inRetakePeriod(iso, settings = {}) {
+  const d = isoDay(iso);
+  const next = lectureStarts(settings).find((l) => isoDay(l) + 5 >= d);
+  if (next && isoDay(next) - d <= 200) return d >= isoDay(next) - 14;
+  // just after a known lecture start: lectures and regular exams of that semester, no retake period
+  const prev = lectureStarts(settings).filter((l) => isoDay(l) <= d).pop();
+  if (prev && d - isoDay(prev) <= 120) return false;
   const md = iso.slice(5);
   const w = settings.winterRetakeFrom || RETAKE_DEFAULTS.winterRetakeFrom;
   const sm = settings.summerRetakeFrom || RETAKE_DEFAULTS.summerRetakeFrom;
   return (md >= w && md <= '04-30') || (md >= sm && md <= '10-31');
+}
+/** Retake period that belongs to a lecture start (for display). */
+export function retakePeriodFor(lectureStart) {
+  const d = isoDay(lectureStart);
+  const iso = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
+  return { from: iso(d - 14), to: iso(d + 5) };
 }
 
 /** Exam lines of an OCR text: each date with the words of its line and the retake signs. */

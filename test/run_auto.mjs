@@ -38,7 +38,8 @@ t('both in one signature after the stay -> needs activity and list', !autoCheck(
   && autoCheck({ ...rec, requestType: 'both', activityType: 'welcome' }, { ...ok, phase: 'done' }, ex).auto);
 // retakes
 t('retake period: winter from 29.03., summer from 28.09. (TUM variant A)', inRetakePeriod('2027-03-29') && !inRetakePeriod('2027-03-13') && inRetakePeriod('2026-09-28') && !inRetakePeriod('2026-09-05') && !inRetakePeriod('2027-05-10'));
-t('retake period from settings', inRetakePeriod('2027-03-27', { winterRetakeFrom: '03-27' }) && !inRetakePeriod('2027-03-27'));
+t('retake period from a lecture start added in the settings (WiSe 2027/28)', inRetakePeriod('2027-09-27', { lectureStarts: '11.10.2027' }) && !inRetakePeriod('2027-09-27') && !inRetakePeriod('2027-09-26', { lectureStarts: '2027-10-11' }));
+t('known periods: 30.03.-18.04.2026, 28.09.-17.10.2026, 29.03.-17.04.2027', ['2026-03-30', '2026-04-18', '2026-09-28', '2026-10-17', '2027-03-29', '2027-04-17'].every((d) => inRetakePeriod(d)) && !['2026-03-29', '2026-04-19', '2026-09-27', '2026-10-18', '2027-03-28', '2027-04-18'].some((d) => inRetakePeriod(d)));
 const withRetake = list + '\n29.03.2027 Analysis (Wiederholungsprüfung) 1,7';
 r = verifyExamList(withRetake, { ...rec, departure: '2027-03-31' }, '2027-04-30');
 t('retake after the semester: not verified, last regular exam found', !r.verified && r.lastRegular === '2027-02-15' && r.retakes.length === 1);

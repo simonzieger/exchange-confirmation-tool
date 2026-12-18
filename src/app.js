@@ -4,7 +4,7 @@ import fontkit from '@cantoo/fontkit';
 import { zipSync, strToU8 } from 'fflate';
 import {
   processDocument, ANCHORS, ALIASES, parseDate, fmtDate, isoLocal, normalizeRequestType, outputName, TOOL_VERSION, readCertificate,
-  FIRST_ACTIVITIES, LAST_ACTIVITIES, verifyExamList, autoCheck,
+  FIRST_ACTIVITIES, LAST_ACTIVITIES, verifyExamList, autoCheck, KNOWN_LECTURE_STARTS, retakePeriodFor,
 } from './core.js';
 import { ocrAvailable, ocrText } from './ocr.js';
 
@@ -79,6 +79,7 @@ const DEFAULT_SETTINGS = {
   lock: true,
   earliestDate: '',
   winterStart: '',
+  lectureStarts: '',
   winterRetakeFrom: '03-29',
   summerRetakeFrom: '09-28',
   summerStart: '',
@@ -715,8 +716,9 @@ function openSettings() {
         h('div', { class: 'small muted' }, 'Only for the fallback lock (no certificate). Needed to add the departure part to a locked PDF later. Keep it safe.')),
       ...field('winterStart', 'Winter semester starts (MM-DD)', 'text', 'Optional, e.g. 10-01. Also used for "academic year". Earlier arrival dates are rejected. Needs the columns "duration of stay" and "academic year".'),
       ...field('summerStart', 'Summer semester starts (MM-DD)', 'text', 'Optional, e.g. 04-01. The year is the second year of the academic year (2026/27 → 2027).'),
-      ...field('winterRetakeFrom', 'Winter: retake period from (MM-DD)', 'text', 'Start of the official retake period (TUM variant A), e.g. 03-29 for WiSe 2026/27. Exam dates from this day to 30 April count as possible retakes and are checked by hand. Update it every semester.'),
-      ...field('summerRetakeFrom', 'Summer: retake period from (MM-DD)', 'text', 'Start of the official retake period (TUM variant A), e.g. 09-28 for SoSe 2026. Exam dates from this day to 31 October count as possible retakes. Update it every semester.'),
+      ...field('lectureStarts', 'More lecture starts (TUM)', 'text', `First lecture days of later semesters, from the TUM president's circular, e.g. "11.10.2027, 10.04.2028". The retake period is computed from them: Monday two weeks before until the Saturday of the first lecture week. Already included: ${KNOWN_LECTURE_STARTS.map((l) => { const p = retakePeriodFor(l); return `${fmtDate(l)} → retakes ${fmtDate(p.from)}–${fmtDate(p.to)}`; }).join('; ')}.`),
+      ...field('winterRetakeFrom', 'Fallback: winter retakes from (MM-DD)', 'text', 'Only used when the next lecture start is not known: exam dates from this day to 30 April count as possible retakes.'),
+      ...field('summerRetakeFrom', 'Fallback: summer retakes from (MM-DD)', 'text', 'Only used when the next lecture start is not known: exam dates from this day to 31 October count as possible retakes.'),
       h('label', {}, 'Require exam list for departure'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.requireExamProof, onchange: (ev) => { s.requireExamProof = ev.target.checked; } }),
         h('span', { class: 'small muted' }, ' Reject departure / stay requests without the exam list screenshot (column "Exam list screenshot"). Not checked for arrival only.')),
       h('label', {}, 'Email drafts in the ZIP'), h('div', {}, h('input', { type: 'checkbox', checked: !!s.emlDrafts, onchange: (ev) => { s.emlDrafts = ev.target.checked; } }),
