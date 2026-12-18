@@ -12,6 +12,7 @@ Every home university sends its own form. Instead of filling in each form by han
 
 - Detects anchors in page text (Word → PDF), in PDF form fields and in text boxes added with free PDF viewers (Edge, Firefox, Acrobat Reader, macOS Preview), also on scanned forms.
 - Automatic rejection with a clear reason for the student: missing or misspelled anchors, missing data, dates in the future, departure before arrival, arrival before the semester start or dates after the semester end (configurable start dates for winter and summer semester; "academic year" covers both), a departure without proof of the last exam (optional), or a single signature for a stay that has not ended yet.
+- `#X#` for checkboxes: the student types it at the box that applies, the tool writes an X. Real checkboxes in fillable PDFs are ticked by the student and kept; the review lists them.
 - `:FILLED` for fields that are already filled in, `:ARR` / `:DEP` for forms with separate arrival and departure parts. The arrival part is signed first. After the stay, the same PDF is completed.
 - Fits values into table cells and next to punctuation, chooses a stamp position that covers as little text as possible, and adds "p.p." for people who sign on behalf of someone else.
 - Unicode names (for example Łukasz, Ğür) with an embedded font.
@@ -37,6 +38,7 @@ Every home university sends its own form. Instead of filling in each form by han
 | Student (from the web form) | `#FULLNAME#` or `#FIRSTNAME#` + `#LASTNAME#`, `#STUDENTID#`, `#HOMEID#`, `#EMAIL#`, `#HOMEUNI#`, `#COUNTRY#`, `#PROGRAMME#`, `#SEMESTER#`, `#ACADYEAR#` |
 | Dates | `#ARRIVAL#`, `#DEPARTURE#`, `#EXPDEPARTURE#` (expected end, may be in the future), `#DATE#` (date of signature) |
 | Host university (settings) | `#HOSTUNI#`, `#ERASMUS#`, `#FACULTY#`, `#ADDRESS#`, `#CONTACT#`, `#PHONE#`, `#PLACE#`, `#SIGNER#`, `#POSITION#`, `#STAMP#` |
+| Checkboxes | `#X#` (the tool writes an X there; the student types it at the box that applies) |
 | Options | `#KEY:FILLED#` (already filled), `#KEY:ARR#` / `#KEY:DEP#` (arrival / departure part) |
 
 Always required: the name, `#DATE#` and `#STAMP#`, plus `#ARRIVAL#` and/or `#DEPARTURE#`. A template for the student page is in [`docs/student-guide.md`](docs/student-guide.md). Example PDFs are in [`examples/`](examples/).

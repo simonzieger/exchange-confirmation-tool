@@ -31,6 +31,8 @@ const cases = [
   ['F_word_empty.pdf', { ...base, requestType: 'arrival', arrival: '2026-10-01' }],
   ['G_acroform_arrival.pdf', { ...base, requestType: 'arrival', arrival: '2026-10-01' }],
   ['H_scan_with_textboxes.pdf', { ...base, requestType: 'arrival', arrival: '2026-10-01' }],
+  ['I_word_checkboxes.pdf', { ...base, requestType: 'arrival', arrival: '2026-10-01' }],
+  ['J_acroform_checkboxes.pdf', { ...base, requestType: 'arrival', arrival: '2026-10-01' }],
 ];
 
 const env = { pdfjsLib, fontkit, fontBytes, measure, today: '2026-12-10' };

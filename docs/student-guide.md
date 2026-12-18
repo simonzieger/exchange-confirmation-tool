@@ -53,6 +53,12 @@ Type the anchor exactly where the information belongs: on the line, in the box o
 | `#POSITION#` | Position of the person who signs |
 | `#STAMP#` | Stamp and signature |
 
+**Checkboxes**
+
+| Anchor | What we fill in |
+|---|---|
+| `#X#` | A cross in a checkbox, for example "Studies" or "Traineeship". Type it at the box that applies to you. We write an X there. |
+
 **Always required:** your name, `#DATE#` and `#STAMP#`. For an arrival also `#ARRIVAL#`, for a departure also `#DEPARTURE#`.
 
 If your form asks for something that is **not** in these lists (for example "purpose of stay"), fill it in yourself.
@@ -74,6 +80,8 @@ If your form asks for something that is **not** in these lists (for example "pur
 - Departure part: `#DEPARTURE#` … `#DATE:DEP#` … `#STAMP:DEP#`
 
 Choose "Arrival and departure (one document)" in the web form. We sign the arrival part first and send you the PDF. **After your last academic activity**, edit your entry, enter your departure date and upload exactly the PDF that we sent you. Do not change it. We then sign the departure part.
+
+**Your form has checkboxes** (for example "Studies" or "Traineeship"). Type `#X#` at the box that applies to you: replace the empty box ☐ with `#X#`, or type it directly on the box. We write an X there. Do not tick the box yourself. Your PDF has real checkboxes that you can click? Then click the correct box yourself. In a form with an arrival part and a departure part, use `#X:ARR#` or `#X:DEP#`.
 
 **Your form has only one signature for the whole stay** (for example "from … to …"). We can sign it only after your last academic activity. Submit it then, as a confirmation of departure / stay.
 

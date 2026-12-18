@@ -84,6 +84,24 @@ save(doc_with('Confirmation of Arrival', [
 # 6) No anchors at all
 save(doc_with('Confirmation of Arrival', [('Name', ''), ('Arrival', '')], None, [['Date:', 'Signature:']]), 'F_word_empty')
 
+# 7) Checkboxes: the student types #X# instead of the empty box that applies
+save(doc_with('Confirmation of Arrival', [
+    ('Name of student', '#FULLNAME#'),
+    ('Sending institution', '#HOMEUNI#'),
+    ('Type of mobility', '#X# Studies      \u2610 Traineeship'),
+    ('Language course attended', '\u2610 yes      #X# no'),
+    ('Date of arrival', '#ARRIVAL#'),
+], None, [['Place, date: #PLACE#, #DATE#', '', 'Signature and stamp: #STAMP#']]), 'I_word_checkboxes')
+
+# 8) Two parts with a checkbox in the departure part (#X:DEP#)
+save(doc_with('Confirmation of Stay (Arrival and Departure)', [
+    ('Name of student', '#FULLNAME#'),
+    ('Home university', '#HOMEUNI#'),
+], None, [
+    ['PART 1 – ARRIVAL', 'Type of mobility: #X:ARR# Studies   \u2610 Traineeship', 'The student arrived on: #ARRIVAL#', 'Date: #DATE:ARR#', 'Stamp and signature: #STAMP:ARR#', '', ''],
+    ['PART 2 – DEPARTURE', 'All exams taken: #X:DEP# yes   \u2610 no', 'The student left on: #DEPARTURE#', 'Date: #DATE:DEP#', 'Stamp and signature: #STAMP:DEP#'],
+]), 'K_word_checkbox_split')
+
 # sample stamp with signature (clearly marked as SAMPLE)
 W, H = 520, 300
 img = Image.new('RGBA', (W, H), (0, 0, 0, 0))

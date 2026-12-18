@@ -2,13 +2,13 @@
 // Runs in the browser and in Node (for tests).
 import {
   PDFDocument, PDFName, PDFHexString, PDFString, PDFDict, PDFArray, PDFNumber,
-  PDFTextField, rgb, decodePDFRawStream, PDFInvalidObject,
+  PDFTextField, PDFCheckBox, TextAlignment, rgb, decodePDFRawStream, PDFInvalidObject,
 } from '@cantoo/pdf-lib';
 import forge from 'node-forge';
 import signpdf from '@signpdf/signpdf';
 import { P12Signer } from '@signpdf/signer-p12';
 
-export const TOOL_VERSION = '0.2.0';
+export const TOOL_VERSION = '0.3.0';
 const META_KEY = 'ConfirmationToolData'; // catalog entry -> stream with JSON
 const META_KEY_OLD = 'TUMConfirmationData'; // read only (prototype files)
 
@@ -57,6 +57,8 @@ export const ANCHORS = {
   SIGNER:       { group: 'Host university', label: 'Name of the signing person', profile: 'name' },
   POSITION:     { group: 'Host university', label: 'Position of the signing person', profile: 'position' },
   STAMP:        { group: 'Host university', label: 'Stamp with signature', special: 'stamp' },
+  // Selections on the form (e.g. "studies" or "traineeship")
+  X:            { group: 'Checkboxes', label: 'Cross in a checkbox. The student types it at the box that applies; the tool writes an X there.', special: 'cross' },
 };
 
 export const ALIASES = {
@@ -66,7 +68,7 @@ export const ALIASES = {
   UNIVERSITY: 'HOMEUNI', HOMEUNIVERSITY: 'HOMEUNI', HOSTUNIVERSITY: 'HOSTUNI', PROGRAM: 'PROGRAMME',
 };
 const MODIFIERS = ['FILLED', 'ARR', 'DEP'];
-const ANCHOR_RE = /#\s*([A-Za-z]{2,20})\s*((?::\s*[A-Za-z]+\s*)*)#/g;
+const ANCHOR_RE = /#\s*([A-Za-z]{2,20}|[Xx])\s*((?::\s*[A-Za-z]+\s*)*)#/g;
 const STRAY_RE = /#\s*([A-Za-z]{3,20})(?![A-Za-z\s:]*#)/g;
 
 export function parseAnchors(text) {
@@ -312,6 +314,7 @@ function detectFieldsAndAnnots(doc) {
   const plain = [];
   const stray = [];
   const emptyFields = [];
+  const checkboxes = [];
   const pages = doc.getPages();
   const pageOfRef = new Map();
   // map annotation refs to pages
@@ -329,6 +332,12 @@ function detectFieldsAndAnnots(doc) {
   try { form = doc.getForm(); } catch (e) { form = null; }
   if (form) {
     for (const field of form.getFields()) {
+      if (field instanceof PDFCheckBox) {
+        let on = false;
+        try { on = field.isChecked(); } catch (e) { on = false; }
+        checkboxes.push({ name: field.getName(), checked: on });
+        continue;
+      }
       if (!(field instanceof PDFTextField)) continue;
       let val = '';
       try { val = field.getText() || ''; } catch (e) { val = ''; }
@@ -393,7 +402,7 @@ function detectFieldsAndAnnots(doc) {
       }
     }
   });
-  return { anchors, plain, stray, emptyFields };
+  return { anchors, plain, stray, emptyFields, checkboxes };
 }
 
 // ---------------------------------------------------------------------------
@@ -404,6 +413,7 @@ function valueFor(key, ctx) {
   const r = ctx.record; const s = ctx.settings; const p = ctx.profile || {};
   if (def.special === 'today') return { text: fmtDate(ctx.today) };
   if (def.special === 'stamp') return s.stampDataUrl ? { image: true } : { missing: 'staff' };
+  if (def.special === 'cross') return { text: 'X', cross: true };
   if (def.field === '__full') {
     const t = `${(r.firstName || '').trim()} ${(r.lastName || '').trim()}`.trim();
     return t ? { text: t } : { missing: 'student' };
@@ -759,6 +769,11 @@ export async function processDocument(bytes, record, settings, env) {
       res.warnings.push(`"${key === 'FULLNAME' ? record.lastName : a.value.text}" already appears in the document, and #${key}# has no :FILLED. It may now appear twice. Please check.`);
     }
   }
+  if (fa.checkboxes.length) {
+    const ticked = fa.checkboxes.filter((c) => c.checked).map((c) => c.name);
+    if (!ticked.length && !anchors.some((x) => x.key === 'X')) res.warnings.push(`The PDF has ${fa.checkboxes.length} checkbox(es), but none is ticked: ${fa.checkboxes.slice(0, 6).map((c) => c.name).join(', ')}${fa.checkboxes.length > 6 ? ' …' : ''}. Please check if the student must tick one.`);
+    else if (ticked.length) res.warnings.push(`Ticked checkbox(es) in the PDF: ${ticked.slice(0, 6).join(', ')}${ticked.length > 6 ? ' …' : ''}. Please check that this is correct.`);
+  }
   if (fa.emptyFields.length) res.warnings.push(`The PDF has ${fa.emptyFields.length} empty form field(s) without anchor: ${fa.emptyFields.slice(0, 6).join(', ')}${fa.emptyFields.length > 6 ? ' …' : ''}. Please check if something is missing.`);
   if (notes.length) res.warnings.push(...notes);
 
@@ -835,6 +850,13 @@ export async function processDocument(bytes, record, settings, env) {
   };
 
   const pendingOut = [];
+  const drawCross = (page, x, y, w, size, pageIndex) => {
+    const s = Math.max(7, size || 10);
+    const cw = font.widthOfTextAtSize('X', s);
+    const cx = x + Math.max(0, (w - cw) / 2);
+    page.drawText('X', { x: cx, y, size: s, font, color: black });
+    res.marks.push({ page: pageIndex, x: cx, y: y - s * 0.2, w: cw, h: s * 1.1, label: 'X' });
+  };
 
   // 10a. page text anchors (and pending anchors from phase 1)
   // Anchors on one line that are only separated by spaces or punctuation ("#PLACE#, #DATE#")
@@ -845,7 +867,7 @@ export async function processDocument(bytes, record, settings, env) {
   }
   const runs = [];
   const byLine = new Map();
-  for (const a of textAnchors.filter((x) => !x.filled && x.key !== 'STAMP')) {
+  for (const a of textAnchors.filter((x) => !x.filled && x.key !== 'STAMP' && x.key !== 'X')) {
     if (!byLine.has(a.line)) byLine.set(a.line, []);
     byLine.get(a.line).push(a);
   }
@@ -879,6 +901,8 @@ export async function processDocument(bytes, record, settings, env) {
     res.marks.push({ page: first.page, x: first.x, y: first.y - size * 0.2, w: font.widthOfTextAtSize(t, size), h: size * 1.1, label: run.map((a) => a.key).join('+') });
   }
   for (const a of textAnchors.filter((x) => !x.filled && x.key === 'STAMP')) drawStamp(pages[a.page], a.x, a.y, 0, a.size, a.page);
+  // crosses: one X in the middle of the place where the anchor was
+  for (const a of textAnchors.filter((x) => !x.filled && x.key === 'X')) drawCross(pages[a.page], a.x, a.y, a.w, a.size, a.page);
 
   // pending anchors from phase 1
   for (const a of toWrite.filter((x) => x.fromPending)) {
@@ -892,6 +916,8 @@ export async function processDocument(bytes, record, settings, env) {
       const y = a.boxTop ? a.y + a.h - size * 1.05 : a.y + (a.h - size) / 2 + size * 0.2;
       page.drawText(t, { x: a.x + 2, y, size, font, color: black });
       res.marks.push({ page: a.page, x: a.x + 2, y, w: font.widthOfTextAtSize(t, size), h: size, label: a.key });
+    } else if (a.key === 'X') {
+      drawCross(page, a.x, a.y, a.w, a.size, a.page);
     } else {
       const size = fitText(t, a.size, a.right - a.x - 2);
       page.drawText(t, { x: a.x, y: a.y, size, font, color: black });
@@ -980,7 +1006,10 @@ export async function processDocument(bytes, record, settings, env) {
       const max = field.getMaxLength();
       if (max && val.length > max) { field.setMaxLength(undefined); res.warnings.push(`Field "${name}" was too short for "${val}". Limit removed.`); }
       field.setText(val);
-      if (a0.size && val) {
+      if (val === 'X' && list.every((x) => x.key === 'X')) { // a text field used as a checkbox
+        field.setAlignment(TextAlignment.Center);
+        field.setFontSize(Math.max(7, Math.min(12, a0.h * 0.75)));
+      } else if (a0.size && val) {
         const w = font.widthOfTextAtSize(val, a0.size);
         if (w > a0.w - 4) field.setFontSize(Math.max(6, (a0.size * (a0.w - 4)) / w));
       }
