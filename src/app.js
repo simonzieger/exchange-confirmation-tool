@@ -227,7 +227,7 @@ function buildEntriesFromCSV() {
   const all = csv.rows.map((row) => ({ uid: uidCounter++, record: rowToRecord(row), file: null, result: null, checked: false }));
   const mine = settings.department ? all.filter((e) => !e.record.department || deptOf(e.record) === settings.department) : all;
   otherDept = all.length - mine.length;
-  if (otherDept) toast(`${otherDept} entr${otherDept === 1 ? 'y' : 'ies'} of other departments hidden (Settings → Department)`);
+  if (otherDept) toast(`${otherDept} entr${otherDept === 1 ? 'y' : 'ies'} of other departments hidden (see Settings, Checks)`);
   const keepProofs = looseProofs.concat(entries.filter((e) => e.proof).map((e) => e.proof));
   entries = mine;
   looseFiles = looseFiles.concat(keepFiles);
@@ -344,14 +344,14 @@ async function processAll() {
   let k = 0;
   for (const e of todo) {
     k++;
-    $('#progress').replaceChildren(h('div', { class: 'bar' }, h('i', { style: `width:${Math.round(((k - 1) / todo.length) * 100)}%` })), h('span', {}, `${k} of ${todo.length} · ${e.record.lastName || e.file.name}`));
+    $('#progress').replaceChildren(h('div', { class: 'bar' }, h('i', { style: `width:${Math.round(((k - 1) / todo.length) * 100)}%` })), h('span', {}, `${k} of ${todo.length}: ${e.record.lastName || e.file.name}`));
     await processEntry(e);
   }
   btn.disabled = false;
   $('#progress').replaceChildren();
   const rev = entries.filter((e) => cat(e) === 'review');
   const auto = entries.filter((e) => e.autoChecked).length;
-  const msg = `${todo.length} document${todo.length === 1 ? '' : 's'} processed${auto ? ` · ${auto} checked automatically` : ''}${rev.length ? ` · ${rev.length} to review` : ''}`;
+  const msg = `${todo.length} document${todo.length === 1 ? '' : 's'} processed${auto ? `, ${auto} checked automatically` : ''}${rev.length ? `, ${rev.length} to review` : ''}.`;
   toast(msg, rev.length ? ['Start review', () => openPreview(rev[0])] : null);
 }
 
@@ -520,7 +520,7 @@ function renderTable() {
   const rows = visible();
   if (!entries.length) {
     tb.append(h('tr', {}, h('td', { colspan: 5, class: 'empty' },
-      h('div', { style: 'font-size:15px;color:var(--ink);font-weight:600' }, 'No entries yet'),
+      h('div', { style: 'font-size:17px;color:var(--ink);font-weight:700' }, 'No entries yet'),
       h('div', { class: 'steps3' },
         h('div', {}, h('span', { class: 'n' }, '1'), h('b', {}, 'Export the web form'), 'In BayernCollab: export the entries as CSV.'),
         h('div', {}, h('span', { class: 'n' }, '2'), h('b', {}, 'Drop everything above'), 'The CSV and all PDFs and screenshots, in one go.'),
@@ -532,7 +532,7 @@ function renderTable() {
     const r = e.record;
     const res = e.result;
     const c = cat(e);
-    const dates = [r.arrival && `Arrival ${fmtDate(r.arrival)}`, r.departure && `Departure ${fmtDate(r.departure)}`].filter(Boolean).join(' · ');
+    const dates = [r.arrival && `Arrival ${fmtDate(r.arrival)}`, r.departure && `Departure ${fmtDate(r.departure)}`].filter(Boolean).map((x) => h('div', {}, x));
     // files
     const files = h('div', { class: 'files' });
     if (e.file) files.append(h('div', { class: 'fileline' }, icon('file'), h('span', {}, e.file.name), h('button', { class: 'link', title: 'Remove this PDF from the entry', onclick: () => { looseFiles.push(e.file); e.file = null; e.result = null; render(); } }, '✕')));
@@ -556,8 +556,8 @@ function renderTable() {
     else main = h('button', { onclick: () => openPreview(e) }, icon('eye'), 'View PDF');
     const moreBtn = h('button', { class: 'icon ghost', title: 'More actions', 'aria-label': 'More actions', onclick: (ev) => rowMenu(e, ev.currentTarget) }, icon('more'));
     tb.append(h('tr', { class: `s-${c}${e.checked ? ' checked' : ''}` },
-      h('td', { class: 'stu' }, h('b', {}, `${r.lastName || '?'}, ${r.firstName || ''}`), h('div', { class: 'sub' }, [r.homeUni, r.id && `ID ${r.id}`].filter(Boolean).join(' · '))),
-      h('td', {}, h('div', { class: 'req' }, TYPE_LABEL[r.requestType] || h('span', { class: 'warn-text' }, 'unknown')), dates ? h('div', { class: 'dates' }, dates) : null),
+      h('td', { class: 'stu' }, h('b', {}, `${r.lastName || '?'}, ${r.firstName || ''}`), h('div', { class: 'sub' }, r.homeUni || ''), r.id ? h('div', { class: 'sub' }, `Entry ${r.id}`) : null),
+      h('td', {}, h('div', { class: 'req' }, TYPE_LABEL[r.requestType] || h('span', { class: 'warn-text' }, 'Request type unknown')), dates.length ? h('div', { class: 'dates' }, dates) : null),
       h('td', {}, files),
       h('td', {}, status),
       h('td', { class: 'act' }, h('div', { class: 'acts' }, main, moreBtn)),
@@ -585,11 +585,11 @@ function renderSummary() {
   const review = entries.filter((e) => cat(e) === 'review').length;
   const s = $('#summary');
   s.replaceChildren(
-    settings.department ? `${DEPARTMENTS[settings.department]}: ` : '',
-    h('b', {}, String(entries.length)), ` entr${entries.length === 1 ? 'y' : 'ies'}${otherDept ? ` (${otherDept} of other departments hidden)` : ''} · `,
-    h('b', {}, String(checked)), ` checked${auto ? ` (${auto} automatically)` : ''} · `,
-    h('b', {}, String(review)), ' to review · ',
-    h('b', {}, String(rej)), ' rejected');
+    settings.department ? h('span', {}, h('b', {}, DEPARTMENTS[settings.department])) : '',
+    h('span', {}, h('b', {}, String(entries.length)), ` entr${entries.length === 1 ? 'y' : 'ies'}${otherDept ? ` (${otherDept} of other departments hidden)` : ''}`),
+    h('span', {}, h('b', {}, String(checked)), ` checked${auto ? ` (${auto} automatically)` : ''}`),
+    h('span', {}, h('b', {}, String(review)), ' to review'),
+    h('span', {}, h('b', {}, String(rej)), ' rejected'));
   const onlyChecked = $('#onlyChecked').checked;
   const n = entries.filter((e) => e.result && READY.includes(e.result.status) && e.result.output && (!onlyChecked || e.checked)).length;
   $('#btnZipText').textContent = n ? `Download ${n} PDF${n === 1 ? '' : 's'} (ZIP)` : 'Download finished PDFs (ZIP)';
@@ -700,14 +700,14 @@ function renderLoaded() {
   box.replaceChildren();
   if (csv.headers.length) {
     box.append(h('div', { class: 'li' }, icon('table'), h('div', {}, h('b', {}, csvFileName || 'CSV export'),
-      `${csv.rows.length} row${csv.rows.length === 1 ? '' : 's'} → ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}${otherDept ? ` · ${otherDept} of other departments hidden` : ''}`)));
+      `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} from ${csv.rows.length} row${csv.rows.length === 1 ? '' : 's'}${otherDept ? `, ${otherDept} of other departments hidden` : ''}`)));
   }
   if (filesSeen) {
     const forms = entries.filter((e) => e.file).length;
     const proofs = entries.filter((e) => e.proof).length;
     const loose = looseFiles.length + looseProofs.length;
     box.append(h('div', { class: `li${loose ? ' warn' : ''}` }, icon(loose ? 'alert' : 'check'), h('div', {}, h('b', {}, `${filesSeen} file${filesSeen === 1 ? '' : 's'} loaded`),
-      `${forms} form${forms === 1 ? '' : 's'} and ${proofs} exam list${proofs === 1 ? '' : 's'} matched${loose ? ` · ${loose} not matched (see below)` : ''}`)));
+      `${forms} form${forms === 1 ? '' : 's'} and ${proofs} exam list${proofs === 1 ? '' : 's'} matched${loose ? `, ${loose} not matched (see below)` : ''}`)));
   }
   $('#dzAll').classList.toggle('compact', !!(csv.headers.length || filesSeen));
   $('#dzText').textContent = csv.headers.length || filesSeen ? 'Drop more files here' : 'Drop the web form export (CSV) and all PDFs and screenshots here';
@@ -734,13 +734,14 @@ function renderSetup() {
   const items = setupItems();
   if (items.every((x) => x.ok)) return;
   const onlyCert = items.filter((x) => !x.ok).every((x) => x.t === 'Certificate');
-  box.className = 'card setup';
+  box.className = 'panel setup';
   box.append(
     h('h2', {}, onlyCert ? 'Load your certificate' : 'Set up before you start'),
-    h('p', { class: 'lead small' }, onlyCert ? 'The finished PDFs get your digital signature. For your safety the tool never stores the certificate, so load it again each time you open the tool.' : 'Your team has a settings file (for example cit-informatics-settings.json)? Import it – that fills in almost everything.'),
+    h('p', { class: 'lead' }, onlyCert ? 'The finished PDFs get your digital signature. For your safety the tool never stores the certificate, so load it again each time you open the tool.' : 'If your team has a settings file, for example cit-informatics-settings.json, import it. It fills in almost everything.'),
     h('div', { class: 'checklist' }, items.map((x) => h('div', { class: `ck ${x.ok ? 'done' : 'todo'}` },
-      h('span', { class: 'mark' }, icon(x.ok ? 'check' : 'alert')),
-      h('div', {}, h('b', {}, x.t), h('div', { class: 'd' }, x.d), !x.ok && x.act ? h('button', { class: x.t === 'Certificate' ? 'primary' : '', onclick: x.act[1] }, x.act[0]) : null)))),
+      h('span', { class: 'mark' }, x.ok ? icon('check') : null),
+      h('b', {}, x.t), h('div', { class: 'd' }, x.d),
+      h('div', {}, !x.ok && x.act ? h('button', { class: x.t === 'Certificate' ? 'primary' : '', onclick: x.act[1] }, x.act[0]) : null)))),
     onlyCert ? null : h('div', { class: 'row' }, importButton('Import settings file', true), h('span', { class: 'small muted' }, 'or fill in the settings by hand.')),
   );
 }
@@ -765,14 +766,15 @@ function renderHeader() {
   sig.replaceChildren();
   if (signer) {
     const exp = signer.info.notAfter < new Date();
-    sig.className = exp ? 'chip bad' : 'chip ok';
-    sig.append(icon('pen'), exp ? `Certificate expired: ${signer.info.name}` : `Signing: ${signer.info.name}`);
+    sig.className = exp ? 'state bad' : 'state ok';
+    sig.append(h('span', { class: 'dot' }), exp ? `Certificate expired: ${signer.info.name}` : `Signed as ${signer.info.name}`);
   } else if (settings.requireSignature) {
-    sig.className = 'chip warn';
-    sig.append(icon('alert'), 'No certificate loaded');
+    sig.className = 'state warn';
+    sig.append(h('span', { class: 'dot' }), 'No certificate loaded');
   } else {
-    sig.className = 'chip';
-    sig.append(icon('pen'), 'No certificate – PDFs only locked');
+    sig.className = 'state';
+    sig.append(h('span', { class: 'dot' }), 'No certificate');
+    sig.title = 'No certificate: PDFs are only locked with the owner password';
   }
 }
 
@@ -872,7 +874,7 @@ function openPreview(start) {
     const done = cur;
     cur.checked = true;
     // safety net against an accidental Enter
-    lastInfo.replaceChildren(`✓ ${done.record.lastName || ''} checked · `, h('button', { class: 'link', onclick: () => { done.checked = false; done.autoChecked = false; cur = done; lastInfo.replaceChildren(); renderTable(); show(); } }, 'Undo'));
+    lastInfo.replaceChildren(`${done.record.lastName || ''} marked as checked. `, h('button', { class: 'link', onclick: () => { done.checked = false; done.autoChecked = false; cur = done; lastInfo.replaceChildren(); renderTable(); show(); } }, 'Undo'));
     renderTable();
     const p = pool();
     const i = p.indexOf(cur);
@@ -892,7 +894,7 @@ function openPreview(start) {
     const hasOut = !!(res && res.output);
     title.textContent = `${r.lastName || '?'}, ${r.firstName || ''}`;
     const left = entries.filter((x) => cat(x) === 'review').length;
-    counter.textContent = `${TYPE_LABEL[r.requestType] || ''}${left ? ` · ${left} left to review` : ' · nothing left to review'}`;
+    counter.textContent = `${TYPE_LABEL[r.requestType] || ''}, ${left ? `${left} left to review` : 'nothing left to review'}`;
     seg.replaceChildren();
     if (hasOut) {
       seg.append(h('button', { class: showOut ? 'on' : '', onclick: () => { showOut = true; show(); } }, 'Result'),
@@ -917,7 +919,7 @@ function openPreview(start) {
     else if (res.status === 'error' || res.status === 'manual') v = h('div', { class: 'verdict err' }, h('b', {}, res.status === 'manual' ? 'Fill in by hand – the student could not add anchors' : 'Staff action needed'), h('ul', {}, [...(res.staffErrors || []), ...(res.warnings || [])].map((x) => h('li', {}, x))));
     else {
       const notes = [...(res.warnings || []), ...(settings.autoCheck && e.auto && !e.auto.auto ? e.auto.missing : [])];
-      if (e.auto && e.auto.auto && !notes.length) v = h('div', { class: 'verdict ok' }, h('b', {}, '✓ Automatic check passed'), e.auto.why.join(' · '));
+      if (e.auto && e.auto.auto && !notes.length) v = h('div', { class: 'verdict ok' }, h('b', {}, 'Automatic check passed'), h('ul', {}, e.auto.why.map((x) => h('li', {}, x))));
       else if (notes.length) v = h('div', { class: 'verdict warn' }, h('b', {}, 'Please check'), h('ul', {}, [...new Set(notes)].map((x) => h('li', {}, x))));
       else v = h('div', { class: 'verdict ok' }, h('b', {}, 'The tool found no problems'), 'Look at the yellow boxes on the left.');
     }
@@ -1076,10 +1078,10 @@ function openSettings(tab = 'uni') {
       h('h3', {}, 'Semester dates'),
       h('div', { class: 'fgrid' },
         ...field('winterStart', 'Winter semester starts', 'MM-DD', 'text', 'Optional, e.g. 10-01. Earlier arrival dates are rejected. Also used for "academic year".'),
-        ...field('summerStart', 'Summer semester starts', 'MM-DD', 'text', 'Optional, e.g. 04-01. The year is the second year of the academic year (2026/27 → 2027).'),
+        ...field('summerStart', 'Summer semester starts', 'MM-DD', 'text', 'Optional, e.g. 04-01. The year is the second year of the academic year (2026/27 means 2027).'),
         ...field('earliestDate', 'Earliest arrival (fixed date)', '', 'date', 'Optional. One fixed date for all entries. Usually leave empty.')),
       h('h3', { style: 'margin-top:22px' }, 'Retake periods'),
-      h('p', { class: 'small muted' }, `Computed from the first lecture day of the next semester: Monday two weeks before until the Saturday of the first lecture week. Already included: ${KNOWN_LECTURE_STARTS.map((l) => { const p = retakePeriodFor(l); return `${fmtDate(l)} → ${fmtDate(p.from)}–${fmtDate(p.to)}`; }).join('; ')}.`),
+      h('p', { class: 'small muted' }, `Computed from the first lecture day of the next semester: Monday two weeks before until the Saturday of the first lecture week. Already included: ${KNOWN_LECTURE_STARTS.map((l) => { const p = retakePeriodFor(l); return `lectures from ${fmtDate(l)}: retakes ${fmtDate(p.from)} to ${fmtDate(p.to)}`; }).join('; ')}.`),
       h('div', { class: 'fgrid' },
         ...field('lectureStarts', 'More lecture starts', '', 'text', 'From the TUM president\'s circular, e.g. "11.10.2027, 10.04.2028". Add the new dates once a year.'),
         ...field('winterRetakeFrom', 'Fallback: winter retakes from', 'MM-DD', 'text', 'Only when the next lecture start is unknown: exam dates from this day to 30 April count as possible retakes.'),
@@ -1151,7 +1153,7 @@ function openCertificates() {
     infoBox,
     h('h3', { style: 'margin-top:18px' }, 'Load a certificate'),
     h('div', { class: 'fgrid' },
-      h('label', {}, 'File (.p12 / .pfx)'), fileInp,
+      h('label', {}, 'Certificate file'), h('div', {}, fileInp, h('div', { class: 'hint' }, '.p12 or .pfx')),
       h('label', {}, 'Password'), pw),
     msg,
     h('p', { class: 'small muted', style: 'margin-top:16px' }, 'Every finished PDF gets a real digital signature (PKCS#7, SHA-256) that certifies the document: PDF readers show who signed it and block changes. The certificate and the password stay only in this open browser tab. They are never stored and are not part of the settings file.'));
@@ -1176,7 +1178,7 @@ function openAnchors() {
       h('tr', {}, h('th', {}, h('code', {}, '#KEY:ARR#')), h('td', {}, 'Belongs to the arrival part (forms with two signature fields).')),
       h('tr', {}, h('th', {}, h('code', {}, '#KEY:DEP#')), h('td', {}, 'Belongs to the departure part. Filled later.'))),
     h('h3', {}, 'Also accepted'),
-    h('p', { class: 'small' }, Object.entries(ALIASES).map(([a, k]) => `#${a}# → #${k}#`).join(' · ')));
+    h('table', { class: 'kv' }, Object.entries(ALIASES).map(([a, k]) => h('tr', {}, h('th', {}, `#${a}#`), h('td', {}, `same as #${k}#`)))));
   const dlg = dialog('Anchor reference', body, [h('button', { onclick: () => dlg.close() }, 'Close')]);
 }
 

@@ -109,16 +109,16 @@ const shotNeeded = () => type() === 'departure' || (type() === 'both' && !(pdfSt
 function renderSummary() {
   const box = $('#summary');
   const rows = [];
-  const row = (st, k, v, a = null) => h('div', { class: `row ${st}` }, h('span', { class: 'ic' }, icon(st === 'ok' ? 'check' : st === 'bad' ? 'x' : st === 'warn' ? 'alert' : 'dot')), h('div', { class: 'k' }, k), h('div', { class: 'v' }, v), h('div', { class: 'a' }, a));
+  const row = (st, k, v, a = null, wide = false) => h('div', { class: `row ${st}${wide ? ' wide' : ''}` }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v), h('div', { class: 'a' }, a));
   rows.push(row('ok', 'Request type', TYPE_TEXT[type()]));
   // PDF
   if (!pdfState) rows.push(row('todo', 'Form (PDF)', 'Choose your PDF in step 2'));
   else if (pdfState.busy) rows.push(row('todo', 'Form (PDF)', 'Checking …'));
   else rows.push(row(pdfState.nameOk ? 'ok' : 'bad', 'Form file name', pdfState.nameOk ? pdfState.fileName : `Rename "${pdfState.fileName}" like Familyname_Firstname.pdf`));
   if (pdfState && !pdfState.busy) {
-    if (pdfState.code) rows.push(row('ok', 'Self-check code', h('span', { class: 'code', id: 'code' }, pdfState.code), copyBtn(pdfState.code)));
-    else rows.push(row('bad', 'Self-check code', pdfState.nameOk ? 'Correct your form first (see below)' : 'You get it after renaming the file'));
-  } else rows.push(row('todo', 'Self-check code', 'Appears when your form is ready'));
+    if (pdfState.code) rows.push(row('ok', 'Self-check code', h('span', { class: 'code', id: 'code' }, pdfState.code), copyBtn(pdfState.code), true));
+    else rows.push(row('bad', 'Self-check code', pdfState.nameOk ? 'Correct your form first (see below)' : 'You get it after renaming the file', null, true));
+  } else rows.push(row('todo', 'Self-check code', 'Appears when your form is ready', null, true));
   // screenshot
   const need = shotNeeded();
   if (type() !== 'arrival') {
@@ -127,14 +127,14 @@ function renderSummary() {
     else {
       rows.push(row(shotState.nameOk ? 'ok' : 'bad', 'Exam list file name', shotState.nameOk ? shotState.fileName : 'Rename it like Familyname_Firstname_exams.png'));
       rows.push(row(shotState.bad ? 'bad' : shotState.warn ? 'warn' : 'ok', 'Exam list check', shotState.bad ? 'Please correct (see below)' : shotState.warn ? 'Please read the notes below' : 'Looks good'));
-      if (shotState.date) rows.push(row(shotState.retake ? 'warn' : 'ok', 'Departure date', h('span', { class: 'datev' }, fmtDate(shotState.date)), copyBtn(fmtDate(shotState.date))));
+      if (shotState.date) rows.push(row(shotState.retake ? 'warn' : 'ok', 'Departure date (last regular exam)', h('span', { class: 'datev' }, fmtDate(shotState.date)), copyBtn(fmtDate(shotState.date)), true));
     }
   }
-  if (pdfState && pdfState.needValue && pdfState.needValue.length) rows.push(row('warn', 'Also fill in', pdfState.needValue.map((k) => `"${OPTIONAL_VALUES[k]}"`).join(', ') + ' – your form uses these values'));
+  if (pdfState && pdfState.needValue && pdfState.needValue.length) rows.push(row('warn', 'Also fill in', pdfState.needValue.map((k) => `"${OPTIONAL_VALUES[k]}"`).join(', ') + ' (your form uses these values)', null, true));
   const ready = pdfState && pdfState.code && (!need || (shotState && !shotState.busy && shotState.nameOk && !shotState.bad));
   box.className = `sum${ready ? ' ready' : ''}`;
   box.replaceChildren(
-    h('div', { class: 'top' }, h('h2', {}, 'For the web form'), h('span', { class: `st ${ready ? 'ok' : pdfState && !pdfState.busy && !pdfState.code ? 'bad' : 'todo'}` }, ready ? '✓ Ready – you can submit' : 'Not ready yet')),
+    h('div', { class: 'top' }, h('h2', {}, 'For the web form'), h('span', { class: `st ${ready ? 'ok' : pdfState && !pdfState.busy && !pdfState.code ? 'bad' : 'todo'}` }, ready ? 'Ready – you can submit' : 'Not ready yet')),
     h('div', { class: 'rows' }, rows));
   // step numbers turn green when done
   $('#n2').className = `n${pdfState && pdfState.code ? ' done' : ''}`;
@@ -180,24 +180,24 @@ async function run() {
   const needValue = [...new Set((res.anchors || []).map((a) => a.key).filter((k) => OPTIONAL_VALUES[k]))];
   pdfState = { fileName: current.name, nameOk, code: okish && nameOk ? selfCheckCode(current.bytes, type()) : null, phase: res.phase, needValue };
   if (okish && !nameOk) {
-    blocks.push(h('div', { class: 'verdict v-bad' }, h('h3', {}, '✗ Rename your file, then check it again'),
+    blocks.push(h('div', { class: 'verdict v-bad' }, h('h3', {}, 'Rename your file, then check it again'),
       h('p', {}, 'Your anchors look good. But the file name must be like this: ', h('code', {}, 'Familyname_Firstname.pdf'), ' – for example ', h('code', {}, 'Rossi_Giulia.pdf'), '.'),
       h('p', {}, `Your file is called "${current.name}". Rename it, then drop it here again. You get your code after that.`)));
   } else if (okish) {
-    blocks.push(h('div', { class: 'verdict v-ok' }, h('h3', {}, '✓ Your anchors look good'),
+    blocks.push(h('div', { class: 'verdict v-ok' }, h('h3', {}, 'Your anchors look good'),
       res.phase === 'arrival-done'
         ? h('p', {}, 'We will sign the arrival part first. After your stay, upload exactly the PDF that we send you – we then sign the departure part.')
         : h('p', {}, 'You can upload this PDF. The preview below shows how it will look after we fill it in – with example data.'),
       h('p', { class: 'small' }, 'Your self-check code is in the box "For the web form" above. It belongs to exactly this file and this request type. If you change or save the PDF again, check it here again – you get a new code.')));
   } else if (res.status === 'rejected') {
-    blocks.push(h('div', { class: 'verdict v-bad' }, h('h3', {}, '✗ Not ready yet – please correct this'),
+    blocks.push(h('div', { class: 'verdict v-bad' }, h('h3', {}, 'Not ready yet. Please correct this:'),
       h('ul', { class: 'list' }, res.reasons.map((x) => h('li', {}, rich(x)))),
       h('p', { class: 'small' }, 'Correct your PDF, save it, and drop it here again.')));
   } else {
     blocks.push(h('div', { class: 'verdict v-bad' }, h('h3', {}, 'This PDF cannot be checked'), h('p', {}, 'Please write to us and attach the PDF.')));
   }
   if (res.corrected && res.corrected.length) {
-    blocks.push(h('div', { class: 'box b-warn' }, h('h4', {}, 'Small mistakes – we understood them, but please correct them'),
+    blocks.push(h('div', { class: 'box b-warn' }, h('h4', {}, 'Small mistakes: we understood them, but please correct them'),
       h('ul', { class: 'list' }, res.corrected.map((c) => h('li', {}, h('code', {}, c.typed), ` on page ${c.page}: please write `, h('code', {}, `#${[c.key, ...c.mods].join(':')}#`), c.why === 'closing' ? ' (the # at the end is missing).' : '.')))));
   }
   const notes = (res.warnings || []).filter((w) => !STAFF_ONLY.test(w));
@@ -304,7 +304,7 @@ async function runShot() {
   const warn = items.some((x) => x[0] === 'warn');
   shotState = { nameOk, bad, warn, fileName: mine.name, date: r.lastRegular || null, retake: r.retakes.length > 0 };
   const blocks = [h('div', { class: `verdict ${bad ? 'v-bad' : warn ? 'v-warn' : 'v-ok'}` },
-    h('h3', {}, bad ? '✗ Please correct your screenshot' : warn ? 'Almost – please read this' : '✓ Your screenshot looks good'),
+    h('h3', {}, bad ? 'Please correct your screenshot' : warn ? 'Almost. Please read this:' : 'Your screenshot looks good'),
     h('ul', { class: 'checks' }, items.map(([c, t]) => h('li', { class: c }, t))))];
   if (r.lastRegular) {
     blocks.push(h('div', { class: 'box b-info' }, h('h4', {}, 'Your departure date'),
