@@ -629,10 +629,14 @@ function addSignaturePlaceholder(doc, meta) {
     Reason: str(meta.reason), M: PDFString.fromDate(meta.time), ContactInfo: str(meta.contact || ''),
     Name: str(meta.name || ''), Location: str(meta.location || ''),
     Prop_Build: { Filter: { Name: 'Adobe.PPKLite' }, App: { Name: 'Exchange Confirmation Tool' } },
+    // certification signature (DocMDP): PDF viewers block changes to the content.
+    // P 2: only filling in form fields and adding signatures stay possible (e.g. the home university signs too).
+    ...(meta.certify ? { Reference: [{ Type: 'SigRef', TransformMethod: 'DocMDP', TransformParams: { Type: 'TransformParams', P: meta.certify, V: '1.2' } }] } : {}),
   });
   const buf = new Uint8Array(sigDict.sizeInBytes());
   sigDict.copyBytesInto(buf, 0);
   const sigRef = doc.context.register(PDFInvalidObject.of(buf));
+  if (meta.certify) doc.catalog.set(PDFName.of('Perms'), doc.context.obj({ DocMDP: sigRef }));
   const page = doc.getPages()[0];
   const ap = doc.context.formXObject([], { BBox: [0, 0, 0, 0], Resources: {} });
   const widget = doc.context.register(doc.context.obj({
@@ -1239,6 +1243,7 @@ export async function processDocument(bytes, record, settings, env) {
       signatureLength: 16384, time, name: env.signer.info.name,
       reason: res.phase === 'arrival-done' ? 'Confirmation of arrival' : (mode === 'phase2' || record.requestType === 'departure' ? 'Confirmation of departure / stay' : (record.requestType === 'both' ? 'Confirmation of stay' : 'Confirmation of arrival')),
       location: settings.place || '', contact: settings.contact || '',
+      certify: settings.lock === false ? 0 : 2,
     });
     const unsigned = await doc.save({ useObjectStreams: false });
     const signer = new P12Signer(Buffer.from(env.signer.p12), { passphrase: env.signer.passphrase });
