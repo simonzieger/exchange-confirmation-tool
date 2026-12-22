@@ -224,7 +224,7 @@ async function runShot() {
   else if (r.nameFound) items.push(['ok', `Your name "${family}" is visible.`]);
   else items.push(['bad', `We cannot find your name "${family}". It must be visible at the top right of TUMonline.`]);
   if (r.retakes.length) {
-    items.push(['warn', `Possible retake: ${[...new Set(r.retakes.map((x) => fmtDate(x.date)))].join(', ')}. A retake does not count as your last academic activity. Requests with a retake are checked by hand and take longer.`]);
+    items.push(['warn', `Possible retake: ${[...new Set(r.retakes.map((x) => (x.date ? fmtDate(x.date) : 'date not readable')))].join(', ')}. A retake does not count as your last academic activity. Requests with a retake are checked by hand and take longer.`]);
   }
   const good = items.every((x) => x[0] === 'ok');
   const blocks = [h('div', { class: `verdict ${good ? 'v-ok' : items.some((x) => x[0] === 'bad') ? 'v-bad' : 'v-warn'}` },

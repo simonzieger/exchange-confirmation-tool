@@ -1412,8 +1412,9 @@ export function examLines(text, settings = {}) {
   const out = [];
   for (const line of String(text || '').split(/\r?\n/)) {
     const dates = datesInText(line);
-    if (!dates.length) continue;
     const word = RETAKE_WORDS.test(plainText(line));
+    // a retake word on a line whose date could not be read: still a sign of a retake
+    if (!dates.length) { if (word && /\d/.test(line)) out.push({ date: '', line: line.trim(), retakeWord: true, retakePeriod: false }); continue; }
     for (const d of dates) out.push({ date: d, line: line.trim(), retakeWord: word, retakePeriod: inRetakePeriod(d, settings) });
   }
   return out;
@@ -1435,9 +1436,11 @@ export function verifyExamList(text, record, today, settings = {}) {
   if (record.lastName && !nameFound) notes.push(`Family name "${record.lastName}" not found on the exam list.`);
   const dep = record.departure || '';
   const lower = record.arrival ? addDaysISO(record.arrival, -200) : '2000-01-01';
-  const lines = examLines(text, settings).filter((l) => l.date >= lower && (!today || l.date <= today));
+  const all = examLines(text, settings);
+  const undated = all.filter((l) => !l.date);
+  const lines = all.filter((l) => l.date && l.date >= lower && (!today || l.date <= today));
   const dates = [...new Set(lines.map((l) => l.date))].sort();
-  const retakes = lines.filter((l) => l.retakeWord || l.retakePeriod);
+  const retakes = [...lines.filter((l) => l.retakeWord || l.retakePeriod), ...undated];
   const regular = [...new Set(lines.filter((l) => !l.retakeWord && !l.retakePeriod).map((l) => l.date))].sort();
   const lastExam = dates.length ? dates[dates.length - 1] : '';
   const lastRegular = regular.length ? regular[regular.length - 1] : '';
@@ -1446,7 +1449,7 @@ export function verifyExamList(text, record, today, settings = {}) {
   const eiLast = lastRegular && lines.some((l) => l.date === lastRegular && /\bEI\s?\d{3,5}/i.test(l.line));
   if (eiLast) notes.push(`Last exam on ${fmtDate(lastRegular)} is an Electrical and Computer Engineering module (EI…): a retake cannot be seen from its date. Please check it.`);
   for (const r of retakes) {
-    notes.push(`Possible retake on ${fmtDate(r.date)} (${r.retakeWord ? 'marked as retake' : 'in the retake period'}): "${r.line.slice(0, 80)}". A retake is not the last academic activity.`);
+    notes.push(`Possible retake ${r.date ? `on ${fmtDate(r.date)}` : '(date not readable)'} (${r.retakeWord ? 'marked as retake' : 'in the retake period'}): "${r.line.slice(0, 80)}". A retake is not the last academic activity.`);
   }
   let dateOk = false;
   const kind = lastActivityKind(record.lastActivity);

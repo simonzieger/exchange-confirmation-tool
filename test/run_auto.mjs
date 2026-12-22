@@ -54,4 +54,6 @@ r = verifyExamList(list.replace('15.02.2027 Networks 2,0', '15.02.2027 Signal Pr
 t('last exam is an EI module -> not verified', !r.verified && r.eiLast && /Electrical and Computer Engineering/.test(r.notes.join()));
 r = verifyExamList(list.replace('03.02.2027 Analysis 2,3', '03.02.2027 Circuit Theory [EI0001] 2,3'), rec, '2027-03-01');
 t('EI module earlier, last exam IN -> verified', r.verified && !r.eiLast);
+r = verifyExamList(list + '\n30.00.2026 Discrete Structures - Wiederholungsprifung [INOO15] 3,0 8', rec, '2027-03-01');
+t('retake word on a line with an unreadable date -> not verified', !r.verified && r.retakes.length === 1 && /date not readable/.test(r.notes.join()));
 process.exit(fail ? 1 : 0);
