@@ -855,8 +855,9 @@ function openPreview(start) {
   const btnNext = h('button', { title: 'Next (→)', onclick: () => step(1) }, 'Next', icon('right'));
   const btnDl = h('button', { onclick: () => download(outputName(cur.record, cur.result.phase), cur.result.output, 'application/pdf') }, icon('download'), 'Download PDF');
   const btnEdit = h('button', { onclick: () => { const e = cur; dlg.close(); openEdit(e); } }, icon('edit'), 'Edit data');
+  const lastInfo = h('span', { class: 'small muted' });
   const dlg = dialog('Review', h('div', { class: 'rv' }, pdfcol, side),
-    [btnOk, btnPrev, btnNext, h('span', { class: 'grow' }), btnEdit, btnDl, h('button', { onclick: () => dlg.close() }, 'Close')],
+    [btnOk, btnPrev, btnNext, lastInfo, h('span', { class: 'grow' }), btnEdit, btnDl, h('button', { onclick: () => dlg.close() }, 'Close')],
     { cls: 'full', raw: true, head: h('div', { style: 'display:flex;gap:14px;align-items:center;margin-left:14px' }, seg, counter), onclose: () => { document.removeEventListener('keydown', onKey, true); renderTable(); } });
   const title = dlg.querySelector('.dlg-head h2');
 
@@ -868,12 +869,15 @@ function openPreview(start) {
   }
   function checkedNext() {
     if (!(cur.result && cur.result.output)) return;
+    const done = cur;
     cur.checked = true;
+    // safety net against an accidental Enter
+    lastInfo.replaceChildren(`✓ ${done.record.lastName || ''} checked · `, h('button', { class: 'link', onclick: () => { done.checked = false; done.autoChecked = false; cur = done; lastInfo.replaceChildren(); renderTable(); show(); } }, 'Undo'));
     renderTable();
     const p = pool();
     const i = p.indexOf(cur);
     const next = [...p.slice(i + 1), ...p.slice(0, Math.max(i, 0))].find((e) => cat(e) === 'review');
-    if (next) { cur = next; showOut = true; show(); } else { dlg.close(); toast('All documents in this list are checked. You can download the ZIP now.'); }
+    if (next) { cur = next; showOut = true; show(); } else { dlg.close(); toast(`✓ ${done.record.lastName || ''} checked. Nothing left to review – you can download the ZIP.`, ['Undo', () => { done.checked = false; done.autoChecked = false; renderTable(); }]); }
   }
   function onKey(ev) {
     if (!dlg.open || ['INPUT', 'SELECT', 'TEXTAREA'].includes(ev.target.tagName)) return;

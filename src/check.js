@@ -3,7 +3,7 @@
 import * as pdfjsLib from 'pdfjs-dist/build/pdf.mjs';
 import fontkit from '@cantoo/fontkit';
 import { processDocument, ANCHORS, isoLocal, TOOL_VERSION, selfCheckCode, fileNameOk, SCREENSHOT_EXTS, verifyExamList, fmtDate } from './core.js';
-import { ocrAvailable, ocrText } from './ocr.js';
+import { ocrAvailable, ocrText, prepareForOcr } from './ocr.js';
 
 const b64ToBytes = (b64) => { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
 pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([b64ToBytes(window.__PDFJS_WORKER_B64)], { type: 'text/javascript' }));
@@ -309,7 +309,8 @@ async function runShot() {
   if (r.lastRegular) {
     blocks.push(h('div', { class: 'box b-info' }, h('h4', {}, 'Your departure date'),
       h('p', {}, 'Your last regular exam on this list: ', h('strong', {}, fmtDate(r.lastRegular)), '.'),
-      h('p', { class: 'small' }, 'If your last academic activity was this exam, enter exactly this date as your departure date in the web form. A thesis or seminar paper submitted later? Enter its date – but not later than 31 March (winter semester) or 30 September (summer semester / academic year).')));
+      h('p', { class: 'small' }, 'If your last academic activity was this exam, enter exactly this date as your departure date in the web form. A thesis or seminar paper submitted later? Enter its date – but not later than 31 March (winter semester) or 30 September (summer semester / academic year).'),
+      h('p', { class: 'small muted' }, 'This date was read automatically. Compare it with your exam list. If it is wrong, enter the correct date – we check it.')));
   }
   box.replaceChildren(...blocks);
   renderSummary();
@@ -350,4 +351,5 @@ document.querySelectorAll('input[name=rt]').forEach((r) => r.addEventListener('c
 $('#famName').addEventListener('change', runShot);
 showType();
 renderSummary();
+window.__ocr = { prepareForOcr, ocrText };
 window.__check = { run, takeFile, takeShot, get result() { return $('#result').innerText; }, get shotResult() { return $('#shotResult').innerText; } };

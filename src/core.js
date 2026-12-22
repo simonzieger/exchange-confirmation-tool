@@ -1361,7 +1361,9 @@ const plainText = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036
 /** All dates in an OCR text (dd.mm.yyyy, dd/mm/yyyy, yyyy-mm-dd) as ISO strings. */
 export function datesInText(text) {
   const out = [];
-  const t = String(text || '').replace(/[,;]/g, '.');
+  // typical OCR slips inside dates: O for 0, l / I / | for 1
+  const t = String(text || '').replace(/[,;]/g, '.')
+    .replace(/[\dOoIl|]{1,2}\s?\.\s?[\dOoIl|]{1,2}\s?\.\s?[\dOoIl|]{4}|[\dOoIl|]{4}\s?\.\s?[\dOoIl|]{4}/g, (x) => (/\d/.test(x) ? x.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1') : x));
   const add = (y, m, d) => {
     y = +y; m = +m; d = +d;
     if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return;
@@ -1374,6 +1376,9 @@ export function datesInText(text) {
   while ((m = re1.exec(t))) add(m[3], m[2], m[1]);
   const re2 = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
   while ((m = re2.exec(t))) add(m[1], m[2], m[3]);
+  // a lost dot between day and month (OCR), e.g. "2711.2026" for 27.11.2026: four digits are unambiguous
+  const re3 = /(?:^|[^\d.])(\d{2})(\d{2})\s?[./]\s?(\d{4})\b/g;
+  while ((m = re3.exec(t))) add(m[3], m[2], m[1]);
   return out;
 }
 
