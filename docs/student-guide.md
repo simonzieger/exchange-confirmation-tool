@@ -99,7 +99,7 @@ Do not protect the PDF with a password.
 
 ## Step 3 – Check and upload
 
-**Use the Anchor Self-Check.** Download it from the web form page, open it in your browser and drop your PDF into it. It shows at once what is missing or misspelled, and how your form will look after we fill it in. Your PDF stays on your computer. Green result? The self-check shows a **code**, for example `SC-7K3M-Q9XA`. Enter it in the web form – without the code you cannot submit. The code belongs to exactly this PDF: if you change or save the PDF again, check it again.
+**Use the Anchor Self-Check.** Download it from the web form page, open it in your browser and drop your PDF into it. It shows at once what is missing or misspelled, and how your form will look after we fill it in. Your PDF stays on your computer. The box **“For the web form”** shows everything you need: your **self-check code** (for example `SC-7K3M-Q9XA`) and, for a departure, your departure date – each with a Copy button. When it says **“Ready – you can submit”**, fill in the web form. Without the code you cannot submit. The code belongs to exactly this PDF: if you change or save the PDF again, check it again.
 
 Also check:
 

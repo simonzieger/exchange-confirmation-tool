@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node test/run_core.mjs && node test/run_sign.mjs && node test/run_guard.mjs && node test/run_cross.mjs && node test/run_tolerance.mjs && node test/run_auto.mjs",
-    "test:ui": "node test/ui_test.mjs && node test/ui_sign_test.mjs && node test/ui_check_test.mjs && node test/ui_auto_test.mjs",
+    "test:ui": "node test/ui_test.mjs && node test/ui_sign_test.mjs && node test/ui_check_test.mjs && node test/ui_auto_test.mjs && node test/ui_flow_test.mjs",
     "fixtures": "python3 test/make_docs.py test/fixtures && node test/make_pdfs.mjs test/fixtures",
     "cert": "sh test/make_cert.sh",
     "examples": "node test/make_examples.mjs",

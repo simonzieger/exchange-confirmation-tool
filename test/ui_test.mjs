@@ -40,6 +40,10 @@ await page.click('#entries tbody tr:nth-child(1) button:has-text("Review")');
 await page.waitForTimeout(1500);
 await page.screenshot({ path: 'test/shots/3_review.png' });
 await page.click('dialog button:has-text("Checked")');
+await page.waitForTimeout(800);
+await page.screenshot({ path: 'test/shots/3b_review_next.png' });
+if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
+await page.keyboard.press("Escape"); await page.waitForTimeout(200);
 await page.waitForTimeout(200);
 // download zip
 const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnZip')]);

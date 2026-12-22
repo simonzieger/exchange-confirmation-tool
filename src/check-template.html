@@ -6,80 +6,134 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src blob: data:">
 <title>Anchor Self-Check</title>
 <style>
-:root { --blue:#3070b3; --blue-d:#14519a; --ink:#1d2530; --muted:#5d6878; --line:#d9dee5; --bg:#f5f7fa; --ok:#1d7a46; --ok-bg:#e7f6ed; --warn:#8a4b00; --warn-bg:#fff5e0; --bad:#b42318; --bad-bg:#fdecea; }
-* { box-sizing: border-box; }
-body { margin:0; font:15px/1.5 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color:var(--ink); background:var(--bg); }
-header { background:#fff; border-bottom:1px solid var(--line); padding:14px 24px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
-header h1 { font-size:19px; margin:0; color:var(--blue-d); }
-header .tag { font-size:12.5px; color:var(--ok); background:var(--ok-bg); border-radius:10px; padding:2px 10px; }
-main { max-width:1180px; margin:0 auto; padding:22px 24px 60px; }
-.intro { max-width:760px; margin:0 0 18px; }
-.intro p { margin:6px 0; }
-.grid { display:grid; grid-template-columns: 380px 1fr; gap:22px; align-items:start; }
-.card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px; margin-bottom:16px; }
-.card h2 { font-size:16px; margin:0 0 10px; }
-.n { display:inline-block; width:24px; height:24px; border-radius:50%; background:var(--blue); color:#fff; text-align:center; font-size:13px; line-height:24px; margin-right:8px; }
-input.txt { width:100%; font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:7px; margin:4px 0 10px; }
-.checks { list-style:none; padding:0; margin:8px 0 0; }
-.checks li { margin:6px 0; padding-left:26px; position:relative; }
-.checks li::before { position:absolute; left:0; top:0; font-weight:700; }
-.checks li.ok::before { content:'✓'; color:var(--ok); }
-.checks li.bad::before { content:'✗'; color:var(--bad); }
-.checks li.warn::before { content:'!'; color:var(--warn); }
-.v-warn { background:var(--warn-bg); border:1px solid #f0cf8f; } .v-warn h2 { color:var(--warn); }
-.types label { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; cursor:pointer; }
-.types label:has(input:checked) { border-color:var(--blue); background:#eef4fb; }
-.types small { display:block; color:var(--muted); font-size:13px; }
-.dz { border:2px dashed #b8c3d1; border-radius:10px; padding:26px 14px; text-align:center; color:var(--muted); cursor:pointer; background:#fafbfc; }
-.dz.over { border-color:var(--blue); background:#eef4fb; }
+:root { --blue:#3070b3; --blue-d:#14519a; --blue-dd:#0e396e; --blue-l:#e9f1fa; --blue-ll:#f5f9fd; --ink:#15202b; --ink2:#344054; --muted:#5d6878; --faint:#98a2b3; --line:#e2e7ee; --line2:#cfd7e2; --bg:#f3f5f8;
+  --ok:#17784a; --ok-bg:#e7f6ed; --ok-line:#a6dcbb; --warn:#8a4b00; --warn-bg:#fff5e0; --warn-line:#f0cf8f; --bad:#b42318; --bad-bg:#fdecea; --bad-line:#f3b4ad;
+  --sh:0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08); }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; font:15px/1.55 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+svg.i { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; vertical-align:-4px; }
+header { background:#fff; border-bottom:1px solid var(--line); }
+.hin { max-width:1220px; margin:0 auto; padding:14px 24px; display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+.logo { width:32px; height:32px; border-radius:8px; background:var(--blue); color:#fff; display:grid; place-items:center; }
+header h1 { font-size:18px; margin:0; color:var(--blue-dd); }
+.tag { display:inline-flex; gap:6px; align-items:center; font-size:13px; color:var(--ok); background:var(--ok-bg); border-radius:999px; padding:3px 11px; }
+.tag svg { width:14px; height:14px; }
+.grow { flex:1; }
+main { max-width:1220px; margin:0 auto; padding:24px 24px 60px; }
+.intro { margin:0 0 20px; }
+.intro h2 { font-size:24px; margin:0 0 6px; letter-spacing:-.2px; }
+.intro p { margin:0; color:var(--ink2); max-width:780px; }
+.grid { display:grid; grid-template-columns:400px minmax(0,1fr); gap:24px; align-items:start; }
+.left { position:sticky; top:16px; }
+.card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:14px; box-shadow:var(--sh); }
+.card h2 { font-size:16px; margin:0 0 12px; display:flex; align-items:center; gap:10px; }
+.n { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:var(--blue); color:#fff; font-size:13.5px; font-weight:700; flex:none; }
+.n.done { background:var(--ok); }
+.opt { font-weight:400; color:var(--muted); font-size:13px; }
+.types label { display:flex; gap:11px; align-items:flex-start; padding:10px 12px; border:1.5px solid var(--line); border-radius:9px; margin-bottom:8px; cursor:pointer; transition:border-color .12s, background .12s; }
+.types label:hover { border-color:#b5c8de; }
+.types label:has(input:checked) { border-color:var(--blue); background:var(--blue-ll); }
+.types input { margin-top:4px; accent-color:var(--blue); width:16px; height:16px; }
+.types strong { font-size:14.5px; }
+.types small { display:block; color:var(--muted); font-size:13px; line-height:1.4; }
+.dz { border:2px dashed #bccad9; border-radius:10px; padding:22px 14px; text-align:center; color:var(--muted); cursor:pointer; background:var(--blue-ll); transition:background .12s, border-color .12s; }
+.dz:hover, .dz.over { border-color:var(--blue); background:var(--blue-l); }
 .dz input { display:none; }
-.dz strong { color:var(--blue-d); }
-.verdict { border-radius:10px; padding:16px 18px; margin-bottom:14px; }
-.verdict h2 { margin:0 0 4px; font-size:19px; }
-.verdict p { margin:4px 0; }
-.v-ok { background:var(--ok-bg); border:1px solid #9fd8b6; } .v-ok h2 { color:var(--ok); }
-.v-bad { background:var(--bad-bg); border:1px solid #f3b4ad; } .v-bad h2 { color:var(--bad); }
-.codebox { display:flex; align-items:center; gap:14px; background:#fff; border:2px solid #9fd8b6; border-radius:8px; padding:10px 14px; margin:10px 0 6px; }
-.codebox .code { font:700 24px/1.2 "DejaVu Sans Mono", Consolas, monospace; letter-spacing:2px; color:var(--ink); user-select:all; }
-.codebox .copy { margin-left:auto; font:inherit; padding:6px 14px; border:1px solid var(--blue); background:var(--blue); color:#fff; border-radius:6px; cursor:pointer; }
-.v-busy { background:#eef4fb; border:1px solid #b9cfe9; }
-.list { margin:8px 0 0; padding-left:20px; }
-.list li { margin:5px 0; }
-.box { border-radius:8px; padding:10px 14px; margin:10px 0; }
-.b-warn { background:var(--warn-bg); border:1px solid #f0cf8f; }
-.b-warn h3 { color:var(--warn); }
-.b-info { background:#f3f6fa; border:1px solid var(--line); }
-.box h3 { font-size:14.5px; margin:0 0 4px; }
-code { background:#eef1f5; padding:1px 5px; border-radius:4px; font-size:13.5px; }
-.pages { display:flex; flex-direction:column; gap:14px; align-items:center; }
-.pagewrap { position:relative; box-shadow:0 1px 4px rgba(0,0,0,.18); background:#fff; }
+.dz strong { color:var(--blue-d); display:block; font-size:15px; }
+.dz svg { width:26px; height:26px; color:var(--blue); margin-bottom:4px; }
+.chosen { display:flex; gap:10px; align-items:center; padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:#f8fafc; font-size:14px; margin-top:10px; }
+.chosen svg { color:var(--blue); }
+.chosen .nm { font-weight:600; overflow-wrap:anywhere; }
+.chosen .sz { color:var(--muted); font-size:12.5px; }
+.chosen button { margin-left:auto; }
+.chosen:empty { display:none; }
+label.fld { display:block; font-size:13.5px; color:var(--ink2); margin-bottom:4px; }
+input.txt { width:100%; font:inherit; padding:8px 11px; border:1px solid var(--line2); border-radius:8px; margin-bottom:12px; }
+input.txt:focus, button:focus-visible { outline:2px solid #9cc1ea; outline-offset:1px; border-color:var(--blue); }
+button { font:inherit; display:inline-flex; gap:6px; align-items:center; padding:6px 13px; border:1px solid var(--line2); background:#fff; border-radius:8px; cursor:pointer; color:var(--ink); }
+button:hover { border-color:var(--blue); color:var(--blue-d); }
+button.primary { background:var(--blue); color:#fff; border-color:var(--blue); font-weight:600; }
+button.primary:hover { background:var(--blue-d); color:#fff; }
+button.link { border:none; background:none; color:var(--blue-d); padding:2px 4px; font-size:13px; }
+.help { font-size:13px; color:var(--muted); margin:10px 0 0; }
+
+/* summary for the web form */
+.sum { border:1.5px solid var(--line); border-radius:12px; background:#fff; box-shadow:var(--sh); margin-bottom:16px; overflow:hidden; }
+.sum .top { padding:14px 18px; border-bottom:1px solid var(--line); display:flex; gap:10px; align-items:center; }
+.sum .top h2 { font-size:16px; margin:0; }
+.sum .top .st { margin-left:auto; font-size:13px; font-weight:600; border-radius:999px; padding:3px 11px; }
+.st.ok { background:var(--ok-bg); color:var(--ok); } .st.todo { background:#eef1f5; color:var(--muted); } .st.bad { background:var(--bad-bg); color:var(--bad); }
+.sum.ready { border-color:var(--ok-line); }
+.sum.ready .top { background:var(--ok-bg); }
+.rows { display:flex; flex-direction:column; }
+.row { display:grid; grid-template-columns:28px 190px minmax(0,1fr) auto; gap:10px; align-items:center; padding:11px 18px; border-bottom:1px solid #eef1f5; }
+.row:last-child { border-bottom:none; }
+.row .ic { width:24px; height:24px; border-radius:50%; display:grid; place-items:center; }
+.row .ic svg { width:14px; height:14px; stroke-width:3; }
+.row.ok .ic { background:var(--ok-bg); color:var(--ok); } .row.bad .ic { background:var(--bad-bg); color:var(--bad); } .row.todo .ic { background:#eef1f5; color:var(--faint); } .row.warn .ic { background:var(--warn-bg); color:var(--warn); }
+.row .k { font-size:13.5px; color:var(--ink2); }
+.row .v { font-size:14px; overflow-wrap:anywhere; }
+.row.todo .v { color:var(--faint); }
+.row.bad .v { color:var(--bad); }
+.code { font:700 22px/1.2 Consolas, "Cascadia Mono", "DejaVu Sans Mono", Menlo, monospace; letter-spacing:2px; color:var(--ink); user-select:all; }
+.datev { font-weight:700; font-size:16px; }
+
+.verdict { border-radius:12px; padding:16px 18px; margin-bottom:12px; border:1px solid; }
+.verdict h3 { margin:0 0 4px; font-size:18px; display:flex; gap:8px; align-items:center; }
+.verdict p { margin:5px 0; }
+.v-ok { background:var(--ok-bg); border-color:var(--ok-line); } .v-ok h3 { color:var(--ok); }
+.v-bad { background:var(--bad-bg); border-color:var(--bad-line); } .v-bad h3 { color:var(--bad); }
+.v-warn { background:var(--warn-bg); border-color:var(--warn-line); } .v-warn h3 { color:var(--warn); }
+.v-busy { background:var(--blue-ll); border-color:#c7d9ee; } .v-busy h3 { color:var(--blue-d); }
+.spin { width:16px; height:16px; border:2.5px solid currentColor; border-right-color:transparent; border-radius:50%; animation:spin .8s linear infinite; display:inline-block; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.list { margin:8px 0 0; padding-left:20px; } .list li { margin:5px 0; }
+.checks { list-style:none; padding:0; margin:8px 0 0; }
+.checks li { margin:7px 0; padding-left:28px; position:relative; }
+.checks li::before { position:absolute; left:0; top:1px; width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font-size:12px; font-weight:700; }
+.checks li.ok::before { content:'✓'; color:var(--ok); background:#d3eedd; }
+.checks li.bad::before { content:'✗'; color:var(--bad); background:#f9d3cf; }
+.checks li.warn::before { content:'!'; color:var(--warn); background:#fde6b8; }
+.box { border-radius:10px; padding:12px 16px; margin:0 0 12px; border:1px solid; }
+.box h4 { font-size:14.5px; margin:0 0 4px; }
+.b-warn { background:var(--warn-bg); border-color:var(--warn-line); } .b-warn h4 { color:var(--warn); }
+.b-info { background:#f6f8fb; border-color:var(--line); }
+.secthead { font-size:12.5px; text-transform:uppercase; letter-spacing:.5px; color:var(--blue-dd); font-weight:700; margin:22px 0 8px; display:flex; align-items:center; gap:8px; }
+.secthead:first-child { margin-top:0; }
+code { font-family:Consolas, "Cascadia Mono", Menlo, monospace; background:#eef1f5; padding:1px 5px; border-radius:4px; font-size:13.5px; }
+.pages { display:flex; flex-direction:column; gap:14px; align-items:center; background:#e6ebf1; border-radius:12px; padding:16px; }
+.pages:empty { display:none; }
+.pagewrap { position:relative; box-shadow:0 2px 8px rgba(0,0,0,.16); background:#fff; }
 .mark { position:absolute; border:2px solid #e8b100; background:rgba(255,214,0,.18); border-radius:2px; pointer-events:none; }
-.legend { font-size:13px; color:var(--muted); margin:6px 0 12px; }
-.muted { color:var(--muted); }
-.small { font-size:13px; }
-details summary { cursor:pointer; color:var(--blue-d); font-weight:600; }
+.legend { font-size:13px; color:var(--muted); margin:0; align-self:flex-start; }
+.muted { color:var(--muted); } .small { font-size:13px; }
+.placeholder { border:1.5px dashed var(--line2); border-radius:12px; padding:30px; text-align:center; color:var(--muted); background:#fafbfc; }
+.placeholder b { display:block; color:var(--ink2); font-size:15px; margin-bottom:4px; }
+details.al summary { cursor:pointer; color:var(--blue-d); font-weight:600; }
 table.kv { border-collapse:collapse; width:100%; font-size:13.5px; margin-top:6px; }
 table.kv th, table.kv td { text-align:left; vertical-align:top; padding:4px 6px; border-bottom:1px solid #eef0f3; }
 table.kv th { white-space:nowrap; font-weight:600; }
-footer { color:var(--muted); font-size:12.5px; margin-top:26px; }
-@media (max-width: 900px) { .grid { grid-template-columns:1fr; } }
+footer { color:var(--faint); font-size:12.5px; margin-top:26px; }
+@media (max-width: 960px) { .grid { grid-template-columns:1fr; } .left { position:static; } .row { grid-template-columns:24px 1fr; } .row .k { grid-column:2; } .row .v, .row .a { grid-column:2; } .intro h2 { font-size:20px; } }
 </style>
 </head>
 <body>
-<header>
+<header><div class="hin">
+  <div class="logo"><svg class="i" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/></svg></div>
   <h1>Anchor Self-Check</h1>
-  <span class="tag">Your PDF stays on your computer – nothing is uploaded</span>
-</header>
+  <span class="grow"></span>
+  <span class="tag"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Your files stay on your computer – nothing is uploaded</span>
+</div></header>
 <main>
   <div class="intro">
-    <p>Check your form <strong>before</strong> you upload it. This page reads the anchors in your PDF (for example <code>#FULLNAME#</code>), tells you what is missing or misspelled, and shows how the form will look after we fill it in – with example data.</p>
-    <p>For a departure / stay, also check your <strong>TUMonline exam list screenshot</strong> here (step 3). It shows the date to enter as your departure date.</p>
-    <p class="muted small">This check only looks at your files. Your dates and other data are checked by the web form when you submit.</p>
+    <h2>Check your form before you upload it</h2>
+    <p>This page reads the anchors in your PDF (for example <code>#FULLNAME#</code>), shows mistakes, and shows the form filled in with example data. For a departure, it also checks your TUMonline exam list. At the end you get everything you need for the web form.</p>
   </div>
   <div class="grid">
-    <div>
+    <div class="left">
       <section class="card">
-        <h2><span class="n">1</span>What do you request?</h2>
+        <h2><span class="n" id="n1">1</span>What do you request?</h2>
         <div class="types" id="types">
           <label><input type="radio" name="rt" value="arrival" checked><span><strong>Confirmation of Arrival</strong><small>Your form confirms your arrival.</small></span></label>
           <label><input type="radio" name="rt" value="departure"><span><strong>Confirmation of Departure / Stay</strong><small>Your form confirms your departure or your whole stay (one signature).</small></span></label>
@@ -87,22 +141,27 @@ footer { color:var(--muted); font-size:12.5px; margin-top:26px; }
         </div>
       </section>
       <section class="card">
-        <h2><span class="n">2</span>Choose your PDF</h2>
-        <div class="dz" id="dz"><span><strong>Drop your PDF here</strong><br>or click to choose</span><input type="file" id="inPdf" accept="application/pdf,.pdf"></div>
-        <p class="small muted" id="fileInfo"></p>
+        <h2><span class="n" id="n2">2</span>Your form (PDF)</h2>
+        <div class="dz" id="dz"><svg class="i" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg><strong>Drop your PDF here</strong>or click to choose · name it like <code>Rossi_Giulia.pdf</code><input type="file" id="inPdf" accept="application/pdf,.pdf"></div>
+        <div class="chosen" id="fileInfo"></div>
       </section>
-      <section class="card" id="shotCard">
-        <h2><span class="n">3</span>Exam list screenshot <span class="muted small">(departure / stay only)</span></h2>
-        <label class="small" for="famName">Your family name (as in TUMonline)</label>
+      <section class="card" id="shotCard" hidden>
+        <h2><span class="n" id="n3">3</span>Your exam list <span class="opt" id="shotOpt"></span></h2>
+        <label class="fld" for="famName">Your family name (as in TUMonline)</label>
         <input id="famName" class="txt" type="text" placeholder="e.g. Rossi" autocomplete="family-name">
-        <div class="dz" id="dz2"><span><strong>Drop your screenshot here</strong><br>PNG or JPG, or click to choose</span><input type="file" id="inShot" accept="image/png,image/jpeg,image/gif,application/pdf,.png,.jpg,.jpeg,.gif,.pdf"></div>
-        <p class="small muted" id="shotInfo"></p>
+        <div class="dz" id="dz2"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg><strong>Drop your screenshot here</strong>PNG or JPG · name it like <code>Rossi_Giulia_exams.png</code><input type="file" id="inShot" accept="image/png,image/jpeg,image/gif,application/pdf,.png,.jpg,.jpeg,.gif,.pdf"></div>
+        <div class="chosen" id="shotInfo"></div>
+        <p class="help">TUMonline → My exams. Take a screenshot of the whole browser window at normal zoom. Your name must be visible.</p>
       </section>
-      <details class="card" id="anchorList"><summary>Anchor list</summary></details>
+      <details class="card al" id="anchorList"><summary>Which anchors exist?</summary></details>
     </div>
     <div>
-      <div id="result"><div class="card muted">The result appears here.</div></div>
+      <div class="sum" id="summary"></div>
+      <div class="secthead" id="pdfHead" hidden><svg class="i" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>Your form</div>
+      <div id="result"></div>
+      <div class="secthead" id="shotHead" hidden><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>Your exam list</div>
       <div id="shotResult"></div>
+      <div class="secthead" id="prevHead" hidden><svg class="i" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Preview</div>
       <div class="pages" id="pages"></div>
     </div>
   </div>

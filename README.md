@@ -26,19 +26,20 @@ Every home university sends its own form. Instead of filling in each form by han
 - Fits values into table cells and next to punctuation, chooses a stamp position that covers as little text as possible, and adds "p.p." for people who sign on behalf of someone else.
 - Unicode names (for example Łukasz, Ğür) with an embedded font.
 - Output: **digitally signed PDF** (PKCS#7 detached, SHA-256, from your personal `.p12` / `.pfx` certificate). Optional setting to refuse processing without a certificate. Fallback without certificate: PDF locked with an owner password (AES-256).
-- Review screen with all written values marked. Results as a ZIP file plus `results.csv`.
+- Review screen with all written values marked: go through the documents one after the other (**Enter** = checked, next; **←/→** = previous/next). Lists by status (to review, checked, rejected, staff action), search, and a ZIP file with the PDFs, `results.csv` and optional Outlook email drafts.
+- Easy setup: a checklist shows what is missing; a team imports one settings file and is ready.
 
 ## Student self-check
 
-`dist/self-check.html` is a second single HTML file for students. They choose the request type, drop their PDF, and see at once which anchors are missing or misspelled, plus a preview of the filled form with example data. A green result shows a **self-check code** (e.g. `SC-7K3M-Q9XA`), computed from exactly this file and request type. With *Require self-check code* in the settings, the staff tool rejects PDFs whose code is missing or does not match – so every upload has really passed the self-check. It uses the same checking code as the staff tool and works offline; the PDF never leaves the student's computer. Offer it as a download on your web form page.
+`dist/self-check.html` is a second single HTML file for students. They choose the request type, drop their PDF, and see at once which anchors are missing or misspelled, plus a preview of the filled form with example data. The box **For the web form** collects everything the student needs: the **self-check code** (e.g. `SC-7K3M-Q9XA`, computed from exactly this file and request type), and for a departure the date of the last regular exam, read from the exam list screenshot – each with a Copy button. With *Require self-check code* in the settings, the staff tool rejects PDFs whose code is missing or does not match – so every upload has really passed the self-check. It uses the same checking code as the staff tool and works offline; the PDF never leaves the student's computer. Offer it as a download on your web form page.
 
 ## Quick start
 
 1. Open `dist/confirmation-tool.html` in Edge, Chrome or Firefox.
-2. **Settings:** enter your institution's data, add signer profiles and upload the stamp image (PNG with transparent background, signature inside the image). Tick **Require digital signature**. Use *Export settings* to keep a backup (it contains the stamp, so store it safely).
-3. **Certificates:** choose your personal certificate (`.p12` / `.pfx`), enter its password, click *Use*. Every finished PDF is then **digitally signed** (PKCS#7 detached, SHA-256): PDF readers show who signed it, and any later change makes the signature visibly invalid. The certificate and its password stay only in the open tab and are never stored – after reloading the page, choose them again.
-4. Drop the CSV export of your web form, the uploaded PDFs and (optional) the exam list screenshots, then click **Check and fill all**.
-5. Review each document, mark it as checked, and download the ZIP.
+2. **Set up** (the checklist at the top shows what is missing): import your team's settings file, or open **Settings** and enter your institution's data, the signer profiles and the stamp image (PNG with transparent background, signature inside the image). Turn on **Require a digital signature**. *Import / export* keeps a backup (it contains the stamp and the owner password, so store it safely).
+3. **Certificate:** choose your personal certificate (`.p12` / `.pfx`), enter its password, click *Use*. Every finished PDF is then **digitally signed and certified** (PKCS#7 detached, SHA-256, DocMDP): PDF readers show who signed it and block changes, and any change makes the signature visibly invalid. The certificate and its password stay only in the open tab and are never stored – after reloading the page, choose them again.
+4. Drop everything at once – the CSV export, the uploaded PDFs and the exam list screenshots – anywhere on the page, then click **Check and fill all**.
+5. Click **Review**: check each document, press **Enter** for the next one, then download the ZIP.
 
 **Without a certificate** (fallback): untick *Require digital signature* and set an owner password. The PDFs are then only locked with the owner password (AES-256): everyone can open and print, changes need the password. This is a permission lock, not a signature.
 
