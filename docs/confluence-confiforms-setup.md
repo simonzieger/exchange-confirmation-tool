@@ -66,15 +66,15 @@ To attach the file, put a ConfiForms Field macro that points to `signedPdf` into
 
 ## 6. Team workflow
 
-1. Export the entries with `status:New` as CSV and download their PDFs.
-2. Drop both into the tool. It matches PDFs to entries by file name. Assign the rest by hand.
+1. Export the entries as CSV and download the PDFs, one by one or as a ZIP file.
+2. Drop both into the tool. Entries with the status `Signed` are left out. It matches PDFs to entries by file name. Assign the rest by hand.
 3. The tool fills in every form by itself. Review each one and press Enter to approve it, then *Save PDFs*.
 4. Rejected: *Copy reasons* → paste into `reason` → set `status` to `Rejected`.
 5. Finished: upload the PDF into `signedPdf` → set `status` to `Signed` or `Arrival part signed`.
 
 ## 7. Things to test
 
-- **How the team downloads all PDFs at once.** With secure storage, ConfiForms creates one storage page (`storage_…`) per entry. Confluence can download all attachments of one page as a ZIP, but not of many pages. Without secure storage, all uploads are on the page with the form definition. That page must then be restricted to the team. Test if students can still submit and upload in this case.
+- **How the team downloads all PDFs at once.** The tool accepts the ZIP of "Download all" as it is. Older files in it do no harm: exact file names are matched first. With secure storage, ConfiForms creates one storage page (`storage_…`) per entry. Confluence can download all attachments of one page as a ZIP, but not of many pages. Without secure storage, all uploads are on the page with the form definition. That page must then be restricted to the team. Test if students can still submit and upload in this case.
 - What the CSV export writes into the file field column (file name, ID or link). Automatic matching depends on it.
 - What happens when two students upload files with the same name.
 - Secure storage permissions with a normal student account.

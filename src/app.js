@@ -1,7 +1,7 @@
 // UI of the Confirmation Tool. Everything runs locally in the browser.
 import * as pdfjsLib from 'pdfjs-dist/build/pdf.mjs';
 import fontkit from '@cantoo/fontkit';
-import { zipSync, strToU8 } from 'fflate';
+import { zipSync, unzipSync, strToU8 } from 'fflate';
 import {
   processDocument, ANCHORS, ALIASES, parseDate, fmtDate, isoLocal, normalizeRequestType, outputName, TOOL_VERSION, readCertificate,
   FIRST_ACTIVITIES, LAST_ACTIVITIES, verifyExamList, autoCheck, KNOWN_LECTURE_STARTS, retakePeriodFor, DEPARTMENTS,
@@ -228,6 +228,9 @@ function rowToRecord(row) {
 // Department filter: with a department in the settings, each team sees only its own entries
 let otherDept = 0;
 const deptOf = (r) => { const t = String(r.department || '').trim().toLowerCase(); for (const [k, l] of Object.entries(DEPARTMENTS)) if (t === k || t === l.toLowerCase()) return k; return t; };
+let finished = 0;
+/** Nothing to do for the team: signed, or the arrival part is signed and the student has not sent the departure yet */
+const isFinished = (r) => { const t = String(r.status || '').trim().toLowerCase(); return t === 'signed' || (/^(arrivaldone|arrival part signed)$/.test(t) && !r.departure); };
 function buildEntriesFromCSV() {
   const byHand = entries.filter((e) => e.manual);
   const fromCsv = entries.filter((e) => !e.manual);
@@ -235,12 +238,12 @@ function buildEntriesFromCSV() {
   const all = csv.rows.map((row) => ({ uid: uidCounter++, record: rowToRecord(row), file: null, result: null, checked: false }));
   const mine = settings.department ? all.filter((e) => !e.record.department || deptOf(e.record) === settings.department) : all;
   otherDept = all.length - mine.length;
-  const keepProofs = looseProofs.concat(fromCsv.filter((e) => e.proof).map((e) => e.proof));
-  entries = mine.concat(byHand);
+  const open = mine.filter((e) => !isFinished(e.record));
+  finished = mine.length - open.length;
+  looseProofs = looseProofs.concat(fromCsv.filter((e) => e.proof).map((e) => e.proof));
+  entries = open.concat(byHand);
   looseFiles = looseFiles.concat(keepFiles);
-  looseProofs = [];
   autoAssign();
-  for (const f of keepProofs) assignProof(f);
   selected = null;
 }
 
@@ -248,42 +251,58 @@ function buildEntriesFromCSV() {
 // Files
 // ---------------------------------------------------------------------------
 const normName = (s) => String(s || '').toLowerCase().split(/[\\/]/).pop().replace(/\s+/g, ' ').trim();
-function autoAssign() {
-  const still = [];
-  for (const f of looseFiles) {
-    const n = normName(f.name);
-    const hits = entries.filter((e) => !e.file && e.record.fileName && (normName(e.record.fileName) === n || normName(e.record.fileName).includes(n) || n.includes(normName(e.record.fileName))));
-    if (hits.length === 1) { hits[0].file = f; hits[0].result = null; continue; }
-    // fallback: the student's family name in the file name (e.g. Rossi_Giulia_Arrival.pdf)
-    const pool = hits.length ? hits : entries.filter((e) => !e.file);
-    const plain = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const byName = pool.filter((e) => plain(e.record.lastName).length >= 3 && plain(n).includes(plain(e.record.lastName)));
-    if (byName.length === 1) { byName[0].file = f; byName[0].result = null; } else still.push(f);
-  }
-  looseFiles = still;
+const plainName = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Does the file belong to the student? A family name alone is not enough when the export names another file. */
+function nameFits(file, r, column) {
+  const n = plainName(normName(file.name)); const last = plainName(r.lastName);
+  if (last.length < 3 || !n.includes(last)) return false;
+  if (!/\.(pdf|png|jpe?g|gif)\b/i.test(column || '')) return true;
+  return plainName(r.firstName).split(/[\s-]+/).some((x) => x.length >= 2 && n.replace(last, ' ').includes(x));
 }
+/** Files to entries. The exact names go first, so that an old file from a ZIP never takes the place of the right one. */
+function autoAssign() {
+  const same = (column, n) => normName(column).normalize('NFC') === n;
+  const part = (column, n) => { const c = normName(column).normalize('NFC'); const [a, b] = c.length > n.length ? [c, n] : [n, c]; const at = b ? a.indexOf(b) : -1; return at === 0 || (at > 0 && !/\p{L}/u.test(a[at - 1])); };
+  const rules = [(r, f, field) => r[field] && same(r[field], f.n), (r, f, field) => r[field] && part(r[field], f.n), (r, f, field) => nameFits(f.file, r, r[field])];
+  let open = [...looseFiles, ...looseProofs].map((file) => ({ file, n: normName(file.name).normalize('NFC') }));
+  rules.forEach((rule, step) => {
+    open = open.filter((f) => {
+      // exam list: an image, or a PDF that the "screenshot" column names
+      if (f.file.type === 'image' || step < 2) {
+        const hits = entries.filter((e) => !e.proof && rule(e.record, f, 'screenshot'));
+        if (hits.length === 1) { hits[0].proof = f.file; reset(hits[0]); return false; }
+      }
+      if (f.file.type === 'image') return true;
+      let hits = entries.filter((e) => !e.file && rule(e.record, f, 'fileName'));
+      if (hits.length > 1 && step < 2) hits = hits.filter((e) => nameFits(f.file, e.record, e.record.fileName));
+      if (hits.length !== 1) return true;
+      hits[0].file = f.file; reset(hits[0]); return false;
+    });
+  });
+  looseFiles = open.filter((f) => f.file.type !== 'image').map((f) => f.file);
+  looseProofs = open.filter((f) => f.file.type === 'image').map((f) => f.file);
+  // "Download all" also contains the files of older requests: keep the list short
+  if (looseFiles.length + looseProofs.length > MANY && !manySeen) { manySeen = true; closed.add('loose'); }
+}
+const MANY = 10; let manySeen = false;
+/** Forms and screenshots from a ZIP, for example from "Download all" in Confluence */
+async function fromZip(zip) {
+  let parts;
+  try { parts = unzipSync(new Uint8Array(await zip.arrayBuffer()), { filter: (x) => /\.(pdf|png|jpe?g|gif)$/i.test(x.name) && !/(^|\/)(__MACOSX\/|\._)/.test(x.name) }); }
+  catch { toast(`${zip.name} cannot be read. Unpack it and add the files.`); return []; }
+  const utf8 = (n) => { try { return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(n, (c) => { if (c.charCodeAt(0) > 255) throw 0; return c.charCodeAt(0); })); } catch { return n; } };
+  const list = Object.entries(parts).map(([n, b]) => new File([b], utf8(n).split('/').pop()));
+  if (!list.length) toast(`${zip.name} has no PDFs or images`);
+  return list;
+}
+
 async function addPdfFiles(fileList) {
   for (const f of fileList) {
     const isImg = PROOF_RE.test(f.name);
     if (!/\.pdf$/i.test(f.name) && !isImg) { toast(`${f.name}: only PDF, PNG or JPG files`); continue; }
-    const file = { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()), type: isImg ? 'image' : 'pdf' };
-    // exam list screenshot? matched by the file name in the "screenshot" column
-    if (assignProof(file, !isImg)) continue;
-    looseFiles.push(file);
+    (isImg ? looseProofs : looseFiles).push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()), type: isImg ? 'image' : 'pdf' });
   }
   autoAssign();
-}
-// exam list screenshot: matched by the file name in the "screenshot" column, then by the family name (images only)
-function assignProof(file, pdfOnlyByColumn = false) {
-  const n = normName(file.name);
-  const proofHits = entries.filter((e) => !e.proof && e.record.screenshot && (normName(e.record.screenshot) === n || normName(e.record.screenshot).includes(n) || n.includes(normName(e.record.screenshot))));
-  const attach = (e) => { e.proof = file; reset(e); };
-  if (proofHits.length === 1) { attach(proofHits[0]); return true; }
-  if (pdfOnlyByColumn) return false;
-  const plain = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const byName = entries.filter((e) => !e.proof && plain(e.record.lastName).length >= 3 && plain(n).includes(plain(e.record.lastName)));
-  if (byName.length === 1) attach(byName[0]); else looseProofs.push(file);
-  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -315,7 +334,7 @@ async function processEntry(e) {
 
 // Undo and redo for everything a person does to the entries. A snapshot holds references only, so it is small.
 const history = []; const future = [];
-const snap = () => ({ csv, looseFiles: [...looseFiles], looseProofs: [...looseProofs], otherDept, unsaved, savedAs, selected, list: entries.map((e) => [e, { ...e, record: { ...e.record } }]) });
+const snap = () => ({ csv, looseFiles: [...looseFiles], looseProofs: [...looseProofs], otherDept, finished, unsaved, savedAs, selected, list: entries.map((e) => [e, { ...e, record: { ...e.record } }]) });
 function remember(label) { history.push({ label, state: snap() }); if (history.length > 200) history.shift(); future.length = 0; }
 function forgetHistory() { history.length = 0; future.length = 0; }
 function restore(s) {
@@ -328,7 +347,7 @@ function restore(s) {
     if (pending) e.result = null;
     return e;
   });
-  ({ csv, looseFiles, looseProofs, otherDept, unsaved, savedAs, selected } = s);
+  ({ csv, looseFiles, looseProofs, otherDept, finished, unsaved, savedAs, selected } = s);
   looseFiles = [...looseFiles]; looseProofs = [...looseProofs];
   view = 'auto'; startKey = '';
   changed(); reveal();
@@ -647,6 +666,7 @@ function renderList() {
   if (tab) tab.tabIndex = 0;
   if (!kids.length) kids.push(h('div', { class: 'none' }, query ? `Nothing found for “${query}”.` : 'No entries.'));
   if (otherDept && !query) kids.push(h('div', { class: 'none small' }, `${plural(otherDept, 'entry', 'entries')} of other departments hidden.`));
+  if (finished && !query) kids.push(h('div', { class: 'none small' }, `${plural(finished, 'entry', 'entries')} already signed, not shown.`));
   for (const key of [...rowCache.keys()]) if (!used.has(key)) rowCache.delete(key);
   // move only what changed
   kids.forEach((el, i) => { if (box.childNodes[i] !== el) box.insertBefore(el, box.childNodes[i] || null); });
@@ -759,9 +779,12 @@ function renderDetail() {
 }
 
 function missingView(e) {
+  // the most similar names first. With many files only those with the name of the student
+  const score = (f) => { const n = plainName(f.name); return [e.record.lastName, e.record.firstName].filter((x) => plainName(x).length >= 2 && n.includes(plainName(x))).length; };
+  const near = looseFiles.filter((f) => looseFiles.length <= MANY || score(f)).sort((a, b) => score(b) - score(a)).slice(0, MANY);
   return h('div', { class: 'ask' },
     h('button', { class: 'dz', onclick: () => pickFor(e) }, icon('drop'), h('b', {}, `Add the PDF of ${nameOf(e)}`), h('span', {}, e.record.fileName ? `The export names it ${e.record.fileName}` : 'Drop it here or click to choose it')),
-    looseFiles.length ? h('div', { class: 'grp' }, h('h3', {}, 'Is it one of these?'), h('div', { class: 'rows' }, looseFiles.map((f) => h('button', { class: 'rowbtn', onclick: () => assign(f, e) }, icon('file'), f.name)))) : null,
+    near.length ? h('div', { class: 'grp' }, h('h3', {}, 'Is it one of these?'), h('div', { class: 'rows' }, near.map((f) => h('button', { class: 'rowbtn', onclick: () => assign(f, e) }, icon('file'), f.name)))) : null,
     h('div', { class: 'center' }, h('button', { class: 'link', onclick: () => openEdit(e) }, 'Edit data…'), h('button', { class: 'link danger', onclick: () => removeEntry(e) }, 'Delete entry')));
 }
 
@@ -883,7 +906,7 @@ function overview() {
   return h('div', { class: 'ask center' },
     allDone ? h('span', { class: 'bigcheck' }, icon('check')) : null,
     h('h2', {}, savedAs && !unsaved && allDone ? 'Saved' : allDone ? 'All reviewed' : review ? `${plural(review, 'form')} to review` : 'Nothing to review yet'),
-    h('p', { class: 'muted' }, savedAs && !unsaved && allDone ? `The file is ${savedAs} in your downloads. Next, add each PDF to its entry in the web form.`
+    h('p', { class: 'muted' }, savedAs && !unsaved && allDone ? `The file is ${savedAs} in your downloads. ${settings.emlDrafts ? 'Unpack it, open the drafts in the folder email-drafts, check and send them. Then set the status in the web form.' : 'Next, add each PDF to its entry in the web form.'}`
       : allDone ? 'Save the finished PDFs now. The results list is included.' : review ? 'Choose a form on the left.' : 'Drop the missing PDFs anywhere on this page.'),
     h('div', { class: 'rows sumrows' }, lines.map(([k, l]) => h('button', { class: 'rowbtn', onclick: () => { closed.delete(k); select(itemsOf(k)[0]); } }, h('b', {}, String(count(k))), h('span', {}, l), icon('right')))),
     h('div', { class: 'acts' },
@@ -983,7 +1006,7 @@ function renderStart() {
   } else {
     box.replaceChildren(h('div', { class: 'col wide' },
       h('h1', {}, 'Drop your files here'),
-      h('p', { class: 'lead' }, 'The export of the web form, the PDFs and the exam lists, all together.'),
+      h('p', { class: 'lead' }, 'The export of the web form, the PDFs and the exam lists. A ZIP works too.'),
       h('button', { class: 'dz huge', id: 'dzAll', onclick: () => $('#inAll').click() }, icon('drop'), h('b', {}, 'Choose files…'), h('span', {}, 'or drop them anywhere on this page')),
       h('p', { class: 'lead sm' }, 'The tool fills in, stamps and signs every form. You check the result and save the PDFs.'),
       tryIt, privacy));
@@ -1062,9 +1085,9 @@ async function startPractice() {
   if (practice) return;
   const data = JSON.parse(new TextDecoder().decode(b64ToBytes(window.__PRACTICE_B64)));
   forgetHistory();
-  practice = { settings, signer, procDate, csv, entries, looseFiles, looseProofs, otherDept, unsaved, savedAs };
+  practice = { settings, signer, procDate, csv, entries, looseFiles, looseProofs, otherDept, finished, unsaved, savedAs };
   settings = { ...DEFAULT_SETTINGS, ...data.config.settings };
-  signer = null; procDate = data.config.date; entries = []; looseFiles = []; looseProofs = []; otherDept = 0; unsaved = false; savedAs = ''; selected = null; query = ''; $('#search').value = '';
+  signer = null; procDate = data.config.date; entries = []; looseFiles = []; looseProofs = []; otherDept = 0; finished = 0; unsaved = false; savedAs = ''; selected = null; query = ''; $('#search').value = '';
   csv = { headers: [], rows: [], mapping: {}, defaultType: '' };
   await handleFiles(Object.entries(data.files).map(([n, b]) => new File([b64ToBytes(b)], n)));
   forgetHistory();
@@ -1072,7 +1095,7 @@ async function startPractice() {
 function endPractice() {
   if (!practice) return;
   entries.forEach((e) => { e.rev++; });
-  ({ settings, signer, procDate, csv, entries, looseFiles, looseProofs, otherDept, unsaved, savedAs } = practice);
+  ({ settings, signer, procDate, csv, entries, looseFiles, looseProofs, otherDept, finished, unsaved, savedAs } = practice);
   practice = null; selected = null; startKey = ''; forgetHistory();
   changed();
 }
@@ -1080,7 +1103,7 @@ function startOver() {
   if (practice) { endPractice(); return; }
   remember('Remove all entries');
   entries.forEach((e) => { e.rev++; });
-  entries = []; looseFiles = []; looseProofs = []; otherDept = 0; unsaved = false; savedAs = ''; selected = null;
+  entries = []; looseFiles = []; looseProofs = []; otherDept = 0; finished = 0; unsaved = false; savedAs = ''; selected = null;
   csv = { headers: [], rows: [], mapping: {}, defaultType: '' };
   startKey = '';
   render();
@@ -1450,6 +1473,8 @@ async function loadCsvFile(f) {
 }
 /** Everything the user drops or chooses: export, PDFs, screenshots, settings file, certificate. */
 async function handleFiles(files) {
+  const zips = files.filter((f) => /\.zip$/i.test(f.name));
+  if (zips.length) { files = files.filter((f) => !zips.includes(f)); for (const z of zips) files.push(...await fromZip(z)); if (!files.length) return; }
   const by = (re) => files.filter((f) => re.test(f.name));
   const json = by(/\.json$/i); const cert = by(/\.(p12|pfx)$/i); const csvs = by(/\.(csv|txt)$/i);
   const rest = files.filter((f) => ![...json, ...cert, ...csvs].includes(f));

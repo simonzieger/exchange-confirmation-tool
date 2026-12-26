@@ -34,6 +34,7 @@ Every home university sends its own form. Instead of filling in each form by han
 - *Save PDFs* gives one ZIP file with the approved PDFs, `results.csv` and optional Outlook email drafts.
 - Easy start: a team imports one settings file and is ready. *Practice with sample data* shows the whole flow with invented students and does not touch the own settings.
 - Accessible: works with the keyboard alone, at 200 % zoom, with more contrast and with Windows contrast themes. `npm run test:ui` checks every view with axe-core (WCAG 2.1 A and AA).
+- Takes a ZIP file with the uploads, for example from "Download all" in Confluence. Exact file names are matched first, so older files in it do no harm.
 - Follows the light or dark appearance of the computer and uses its system font.
 
 ## Student self-check
