@@ -587,7 +587,8 @@ function reuse(key, sig, make) {
   const c = rowCache.get(key);
   if (c && c.sig === sig) return c.el;
   const el = make(); const had = c && c.el === document.activeElement;
-  if (had) queueMicrotask(() => el.focus({ preventScroll: true }));
+  // the element was drawn again and lost the focus. For rows the focus goes with the selection, not with the old entry
+  if (had) queueMicrotask(() => { (el.classList.contains('row') ? $('#list .row.on') : el)?.focus({ preventScroll: true }); });
   rowCache.set(key, { sig, el }); return el;
 }
 let dragItem = null; // an unmatched file that is dragged to an entry
@@ -651,7 +652,12 @@ function renderList() {
   kids.forEach((el, i) => { if (box.childNodes[i] !== el) box.insertBefore(el, box.childNodes[i] || null); });
   while (box.childNodes.length > kids.length) box.lastChild.remove();
 }
-function reveal(focus = false) { const el = $('#list .row.on'); if (el) { el.scrollIntoView({ block: 'nearest' }); if (focus) el.focus({ preventScroll: true }); } }
+function reveal(focus = false) {
+  const el = $('#list .row.on'); const at = document.activeElement;
+  // after a click the focus is on a row. It moves on with the selection, otherwise Return opens the old entry again
+  const inList = at !== el && at?.classList.contains('row') && $('#list').contains(at);
+  if (el) { el.scrollIntoView({ block: 'nearest' }); if (focus || inList) el.focus({ preventScroll: true }); } else if (inList) at.blur();
+}
 function select(it) {
   selected = it; view = 'auto'; zoom = 0;
   render(); reveal();

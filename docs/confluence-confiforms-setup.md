@@ -74,6 +74,7 @@ To attach the file, put a ConfiForms Field macro that points to `signedPdf` into
 
 ## 7. Things to test
 
+- **How the team downloads all PDFs at once.** With secure storage, ConfiForms creates one storage page (`storage_…`) per entry. Confluence can download all attachments of one page as a ZIP, but not of many pages. Without secure storage, all uploads are on the page with the form definition. That page must then be restricted to the team. Test if students can still submit and upload in this case.
 - What the CSV export writes into the file field column (file name, ID or link). Automatic matching depends on it.
 - What happens when two students upload files with the same name.
 - Secure storage permissions with a normal student account.

@@ -111,4 +111,18 @@ expect(hits >= 3, `slow clicks during the background work are not lost (${hits})
 await page.click('#btnEndPractice'); await page.waitForTimeout(200);
 await page.reload(); await page.waitForSelector('#start h1');
 expect(await page.evaluate(() => window.__tool.settings.hostUni) === 'Example Host University', 'settings survive a reload');
+// click an entry, then only Return: every press approves the next one
+{
+  const t2 = await open(); const p2 = t2.page;
+  await p2.click('#btnPractice'); await t2.idle();
+  const n = () => p2.locator('.row.k-review').count(); const before = await n();
+  await p2.click('.row.k-review >> nth=0'); await p2.waitForTimeout(900);
+  for (let i = 0; i < before; i++) { await p2.keyboard.press('Enter'); await p2.waitForTimeout(900); }
+  t.expect(before >= 2 && await n() === 0, `after a click, ${before} times Return approves ${before} forms (${await n()} left)`);
+  await p2.keyboard.press('Enter'); await p2.waitForTimeout(300);
+  t.expect((await p2.locator('#main').innerText()).includes('All reviewed'), 'one more Return does not open an old entry');
+  await p2.keyboard.press('Control+z'); await p2.waitForTimeout(900);
+  t.expect(await n() === 1, 'Ctrl+Z still takes the last approval back');
+  await t2.browser.close();
+}
 await t.end();
