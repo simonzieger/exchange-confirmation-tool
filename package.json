@@ -1,6 +1,6 @@
 {
   "name": "exchange-confirmation-tool",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "Offline single-file tool that fills, stamps and digitally signs confirmation of arrival / departure / stay forms using anchors typed by students.",
   "type": "module",
   "private": true,

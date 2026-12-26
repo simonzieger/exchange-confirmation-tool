@@ -68,7 +68,7 @@ To attach the file, put a ConfiForms Field macro that points to `signedPdf` into
 
 1. Export the entries with `status:New` as CSV and download their PDFs.
 2. Drop both into the tool. It matches PDFs to entries by file name. Assign the rest by hand.
-3. *Check and fill all*, review every result, mark it as checked.
+3. The tool fills in every form by itself. Review each one and press Enter to approve it, then *Save PDFs*.
 4. Rejected: *Copy reasons* → paste into `reason` → set `status` to `Rejected`.
 5. Finished: upload the PDF into `signedPdf` → set `status` to `Signed` or `Arrival part signed`.
 

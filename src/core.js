@@ -8,7 +8,7 @@ import forge from 'node-forge';
 import signpdf from '@signpdf/signpdf';
 import { P12Signer } from '@signpdf/signer-p12';
 
-export const TOOL_VERSION = '0.9.0';
+export const TOOL_VERSION = '1.0.0';
 const META_KEY = 'ConfirmationToolData'; // catalog entry -> stream with JSON
 const META_KEY_OLD = 'TUMConfirmationData'; // read only (prototype files)
 

@@ -1,70 +1,83 @@
-// New operating flow: one drop for everything, review queue with keys, row menu, undo, filters, search
-import { chromium } from 'playwright-core';
+// The way people work: set up, drop in any order, keys, send back, undo, signer, practice
 import fs from 'fs';
-import path from 'path';
-
-const root = path.resolve('.');
-const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })).newPage();
-const errors = [];
-page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-page.on('pageerror', (e) => errors.push('PAGEERROR ' + e.message));
-let fail = 0;
-const expect = (cond, msg) => { if (!cond) fail++; console.log(cond ? 'PASS' : 'FAIL', msg); };
-await page.goto('file://' + root + '/dist/confirmation-tool.html');
-await page.waitForTimeout(600);
-expect(await page.locator('#setup .ck.todo').count() === 4, 'setup checklist shows 4 open points on first start');
-const stamp = 'data:image/png;base64,' + fs.readFileSync('test/fixtures/sample_stamp.png').toString('base64');
-// import a settings file through the checklist button
-const sFile = 'test/out/flow-settings.json';
-fs.writeFileSync(sFile, JSON.stringify({ hostUni: 'Example Host University', erasmus: 'D EXAMPLE01', faculty: 'Faculty of Informatics', contact: 'incoming@example.edu', place: 'Example City', address: 'Example Street 1', stampDataUrl: stamp, ownerPassword: 'pw', profiles: [{ label: 'Me', name: 'Responsible Person', position: 'Coordinator', pp: false }] }));
-await page.setInputFiles('#setup input[type=file]', sFile);
+import { open, base } from './ui_lib.mjs';
+const t = await open(); const { page, expect } = t;
+expect(await page.locator('#start h1').innerText() === 'Set up this computer', 'first start: set up');
+fs.writeFileSync('test/out/flow-settings.json', JSON.stringify(base));
+// settings file through the same drop input as everything else
+await page.setInputFiles('#inAll', 'test/out/flow-settings.json'); await page.waitForTimeout(300);
+expect(await page.locator('#dzAll').count() === 1, 'settings file imported, ready for files');
+await page.evaluate(() => { window.__tool.date = '2026-12-10'; });
+// PDFs first, export later
+await page.setInputFiles('#inAll', ['A_word_arrival', 'B_word_both_split', 'D_word_filled', 'E_word_broken', 'G_acroform_arrival'].map((n) => `test/fixtures/${n}.pdf`));
 await page.waitForTimeout(300);
-expect(await page.locator('#setup .ck').count() === 0, 'after importing the settings file the checklist is gone');
-await page.fill('#procDate', '2026-12-10'); await page.dispatchEvent('#procDate', 'change');
-// PDFs first, CSV later: files must still be matched
-await page.setInputFiles('#inPdf', ['A_word_arrival', 'B_word_both_split', 'D_word_filled', 'E_word_broken', 'G_acroform_arrival'].map((n) => `test/fixtures/${n}.pdf`));
-await page.waitForTimeout(300);
-await page.setInputFiles('#inPdf', ['test/fixtures/export.csv']);
-await page.waitForTimeout(400);
-const matched = await page.evaluate(() => window.__tool.entries.filter((e) => e.file).length);
-expect(matched === 5, `PDFs dropped before the CSV are matched after it (${matched})`);
-expect((await page.locator('#mapSummary').innerText()).includes('found automatically'), 'column mapping collapsed with a short summary');
-await page.click('#btnProcess');
-await page.waitForFunction(() => !document.querySelector('#btnProcess').disabled && window.__tool.entries.filter((e) => e.file).every((e) => e.result && e.result.status !== 'busy'), null, { timeout: 120000 });
-const toReview = await page.evaluate(() => window.__tool.entries.filter((e) => e.result && ['ok', 'warning'].includes(e.result.status) && e.result.output && !e.checked).length);
-expect((await page.locator('#filters button.on').innerText()).startsWith('All'), 'filter "All" active');
-await page.click('#filters button:has-text("To review")');
-expect(await page.locator('#entries tbody tr').count() === toReview, `filter "To review" shows ${toReview} rows`);
-// review queue: Enter marks as checked and opens the next document
-await page.click('#entries tbody tr:nth-child(1) button:has-text("Review")');
-await page.waitForTimeout(800);
-const first = await page.locator('dialog .dlg-head h2').innerText();
-await page.keyboard.press('Enter'); await page.waitForTimeout(600);
-const second = await page.locator('dialog .dlg-head h2').innerText();
-expect(first !== second, `Enter: checked and next (${first} → ${second})`);
-await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(400);
-for (let i = 0; i < toReview + 2 && await page.locator('dialog[open]').count(); i++) { await page.keyboard.press('Enter'); await page.waitForTimeout(500); }
-expect(await page.locator('dialog[open]').count() === 0, 'dialog closes when nothing is left to review');
-const checked = await page.evaluate(() => window.__tool.entries.filter((e) => e.checked).length);
-expect(checked === toReview, `all reviewed documents are checked (${checked}/${toReview})`);
-await page.click('#filters button:has-text("All")');
-// row menu: delete and undo
-const before = await page.evaluate(() => window.__tool.entries.length);
-await page.click('#entries tbody tr:nth-child(1) button[aria-label="More actions"]');
-await page.click('.menu button:has-text("Delete entry")');
-expect(await page.evaluate(() => window.__tool.entries.length) === before - 1, 'menu: delete entry');
-await page.click('.toast button:has-text("Undo")');
-expect(await page.evaluate(() => window.__tool.entries.length) === before, 'toast: undo brings the entry back');
-// search
-await page.fill('#search', 'garc');
-await page.waitForTimeout(100);
-expect(await page.locator('#entries tbody tr').count() === 1, 'search finds one entry');
+expect((await page.locator('#list').innerText()).includes('Files without an entry'), 'PDFs without the export are listed');
+await page.setInputFiles('#inAll', 'test/fixtures/export.csv');
+await t.idle();
+expect(await page.evaluate(() => window.__tool.entries.filter((e) => e.file).length) === 5, 'PDFs dropped before the export are matched after it');
+const names = () => page.locator('#docbar h2').innerText();
+const start = (await t.cats()); const toReview = Object.values(start).filter((x) => x === 'review').length;
+// keys
+const first = await names();
+await page.keyboard.press('ArrowDown'); await page.waitForTimeout(500);
+expect(await names() !== first, 'arrow down: next form');
+await page.keyboard.press('ArrowUp'); await page.waitForTimeout(100);
+await page.keyboard.press('Enter');
+expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === 0, 'Enter directly after a change of the form does nothing');
+await page.waitForTimeout(700); await page.keyboard.press('Enter'); await page.waitForTimeout(700);
+expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === 1 && await names() !== first, 'Enter: approved, next form open');
+await page.keyboard.press('Control+z'); await page.waitForTimeout(700);
+expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === 0 && await names() === first, 'Ctrl+Z takes the approval back');
+// send back with a reason
+await page.click('#insp button:has-text("Send back")');
+await page.click('dialog .dfoot .primary');
+expect((await page.locator('dialog .err').innerText()).includes('at least one'), 'send back needs a reason');
+await page.click('dialog .rowbtn >> nth=0'); await page.click('dialog .dfoot .primary'); await page.waitForTimeout(400);
+expect(Object.values(await t.cats()).filter((x) => x === 'rejected').length === 2, 'form goes back to the student');
+await page.click(`.row:has-text("${first}")`); await page.waitForTimeout(400);
+const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#insp button:has-text("Create email draft")')]);
+await dl.saveAs('test/out/flow.eml');
+const eml = fs.readFileSync('test/out/flow.eml', 'utf8'); const body = Buffer.from(eml.split('\r\n\r\n')[2].split('--')[0], 'base64').toString();
+expect(/no anchor/.test(body) && !/application\/pdf/.test(eml), 'the email has the reason and no PDF');
+await page.click('#insp button:has-text("Undo send back")'); await page.waitForTimeout(700);
+// approve the rest
+for (let i = 0; i < toReview + 1; i++) { await page.keyboard.press('Enter'); await page.waitForTimeout(900); }
+expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === toReview, `all ${toReview} forms approved with Enter`);
+expect((await page.locator('#pages').innerText()).includes('All reviewed'), 'summary when nothing is left');
+await t.shot('flow_done');
+// a change of the signer asks first
+await page.click('#btnSigner'); await page.click('.pop .rowbtn >> nth=1'); await page.waitForTimeout(200);
+expect((await page.locator('dialog.alert').innerText()).includes('again'), 'change of the signer asks before approvals are lost');
+await page.click('dialog.alert button:has-text("Cancel")'); await page.waitForTimeout(200);
+expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === toReview, 'cancel keeps the approvals');
+// settings that are not on the forms keep the approvals
+await page.click('#btnSettings'); await page.click('.setnav button:has-text("Emails")'); await page.fill('.setbody textarea', 'Team'); await page.click('dialog .dfoot .primary'); await page.waitForTimeout(300);
+expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === toReview, 'a new email signature keeps the approvals');
+expect((await t.save('test/out/flow.zip')) > 10000, 'ZIP download');
+await page.waitForTimeout(200);
+expect((await page.locator('#pages').innerText()).includes('Saved'), 'the tool says where the file is and what comes next');
+// delete and undo, search
+const n = await page.evaluate(() => window.__tool.entries.length);
+await page.click('.row >> nth=0'); await page.waitForTimeout(300); await page.click('#btnMore'); await page.click('.menu button:has-text("Delete entry")');
+expect(await page.evaluate(() => window.__tool.entries.length) === n - 1, 'delete entry');
+await page.click('.toast button'); expect(await page.evaluate(() => window.__tool.entries.length) === n, 'undo brings it back');
+await page.fill('#search', 'garc'); expect(await page.locator('.row').count() === 1, 'search finds one entry');
 await page.fill('#search', '');
-await page.screenshot({ path: 'test/shots/flow_table.png', fullPage: true });
-const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#btnZip')]);
-await dl.saveAs('test/out/flow.zip');
-expect(fs.statSync('test/out/flow.zip').size > 10000, 'ZIP download');
-console.log('errors', errors);
-await browser.close();
-process.exit(fail || errors.length ? 1 : 0);
+// add a missing PDF to one entry
+await page.click('.row.k-missing >> nth=0');
+const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('.ask .dz')]);
+await fc.setFiles('test/fixtures/H_scan_with_textboxes.pdf'); await t.idle();
+expect(await page.evaluate(() => !!window.__tool.selected.result), 'a PDF added to an entry is filled in at once');
+// practice mode keeps the real work
+await page.click('#btnMenu'); await page.click('.menu button:has-text("Remove all")'); await page.waitForTimeout(300);
+if (await page.locator('dialog.alert').count()) await page.click('dialog.alert .primary');
+await page.waitForTimeout(200);
+const real = await page.evaluate(() => JSON.stringify(window.__tool.settings));
+await page.click('#btnPractice'); await t.idle();
+expect(await page.evaluate(() => window.__tool.practice && window.__tool.entries.length === 8), 'practice with 8 sample entries');
+await t.shot('flow_practice');
+await page.click('#btnEndPractice'); await page.waitForTimeout(200);
+expect(await page.evaluate(() => JSON.stringify(window.__tool.settings)) === real && await page.locator('#dzAll').count() === 1, 'after practice the own settings are back');
+await page.reload(); await page.waitForSelector('#start h1');
+expect(await page.evaluate(() => window.__tool.settings.hostUni) === 'Example Host University', 'settings survive a reload');
+await t.end();
