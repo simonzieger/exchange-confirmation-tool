@@ -1,6 +1,6 @@
 {
   "name": "exchange-confirmation-tool",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Offline single-file tool that fills, stamps and digitally signs confirmation of arrival / departure / stay forms using anchors typed by students.",
   "type": "module",
   "private": true,
@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node test/run_core.mjs && node test/run_sign.mjs && node test/run_guard.mjs && node test/run_cross.mjs && node test/run_tolerance.mjs && node test/run_auto.mjs",
-    "test:ui": "node test/ui_test.mjs && node test/ui_sign_test.mjs && node test/ui_check_test.mjs && node test/ui_auto_test.mjs && node test/ui_flow_test.mjs && node test/ocr_variants.mjs",
+    "test:ui": "node test/ui_test.mjs && node test/ui_sign_test.mjs && node test/ui_check_test.mjs && node test/ui_auto_test.mjs && node test/ui_flow_test.mjs && node test/ui_date_test.mjs && node test/ocr_variants.mjs && node test/ui_a11y_test.mjs",
     "fixtures": "python3 test/make_docs.py test/fixtures && node test/make_pdfs.mjs test/fixtures",
     "cert": "sh test/make_cert.sh",
     "examples": "node test/make_examples.mjs",
@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@tesseract.js-data/eng": "1.0.0",
+    "axe-core": "^4.14.1",
     "esbuild": "^0.28.2",
     "marked": "^18.4.1",
     "playwright-core": "^1.65.2",

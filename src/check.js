@@ -169,7 +169,7 @@ async function run() {
     }
   } catch (err) {
     pdfState = { fileName: current.name, nameOk: fileNameOk(current.name, ['pdf']), code: null };
-    out.replaceChildren(h('div', { class: 'verdict v-bad' }, h('h3', {}, 'We cannot read this PDF'),
+    out.replaceChildren(h('div', { class: 'verdict v-bad' }, h('h3', {}, 'This PDF cannot be read'),
       h('p', {}, 'The file may be damaged or protected with a password. Save it again as PDF without a password and try again.'), h('p', { class: 'small muted' }, err.message)));
     renderSummary();
     return;
@@ -288,15 +288,15 @@ async function runShot() {
   } catch (err) {
     if (run !== shotRun) return;
     shotState = { nameOk, bad: true, fileName: mine.name };
-    box.replaceChildren(h('div', { class: 'verdict v-bad' }, h('h3', {}, 'We cannot read this file'), h('p', { class: 'small' }, err.message)));
+    box.replaceChildren(h('div', { class: 'verdict v-bad' }, h('h3', {}, 'This file cannot be read'), h('p', { class: 'small' }, err.message)));
     renderSummary();
     return;
   }
-  if (!r.dates.length) items.push(['bad', 'We could not read any exam dates. Take a screenshot of the whole browser window at normal zoom – not a photo of the screen, not cropped.']);
+  if (!r.dates.length) items.push(['bad', 'No exam dates found. Take a screenshot of the whole browser window at normal zoom. Do not crop it, and do not take a photo of the screen.']);
   else items.push(['ok', `Readable: ${r.dates.length} exam date(s) found.`]);
   if (!family) items.push(['warn', 'Enter your family name above to check that it is visible on the screenshot.']);
   else if (r.nameFound) items.push(['ok', `Your name "${family}" is visible.`]);
-  else items.push(['bad', `We cannot find your name "${family}". It must be visible at the top right of TUMonline.`]);
+  else items.push(['bad', `Your name "${family}" was not found on the screenshot. It must be visible and easy to read at the top right of TUMonline.`]);
   if (r.retakes.length) {
     items.push(['warn', `Possible retake: ${[...new Set(r.retakes.map((x) => (x.date ? fmtDate(x.date) : 'date not readable')))].join(', ')}. A retake does not count as your last academic activity. Requests with a retake are checked by hand and take longer.`]);
   }

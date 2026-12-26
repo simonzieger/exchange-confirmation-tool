@@ -51,7 +51,7 @@ code { font:inherit; font-weight:600; }
 .row { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:'k a' 'v a'; align-items:center; column-gap:12px; padding:11px 20px; border-top:1px solid var(--line); margin-top:-1px; }
 .row.wide { grid-column:1 / -1; }
 .row .k { grid-area:k; font-size:13px; color:var(--muted); } .row .v { grid-area:v; overflow-wrap:anywhere; min-height:23px; } .row .a { grid-area:a; }
-.row.todo .v { color:var(--faint); } .row.bad .v { color:var(--bad); } .row.warn .v { color:var(--warn); }
+.row.todo .v { color:var(--muted); } .row.bad .v { color:var(--bad); } .row.warn .v { color:var(--warn); }
 .code { font-size:28px; line-height:1.2; font-weight:700; letter-spacing:.05em; user-select:all; }
 .datev { font-size:21px; font-weight:700; }
 

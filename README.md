@@ -29,10 +29,11 @@ Every home university sends its own form. Instead of filling in each form by han
 - Unicode names (for example Łukasz, Ğür) with an embedded font.
 - Output: **digitally signed PDF** (PKCS#7 detached, SHA-256, from your personal `.p12` / `.pfx` certificate). Optional setting to refuse processing without a certificate. Fallback without certificate: PDF locked with an owner password (AES-256).
 - One window, three panes, like a mail app: the entries on the left (grouped: to review, needs your help, PDF missing, back to the student, approved), the form in the middle (filled in, original, exam list), the check on the right. No button to start: the tool fills in every form as soon as its files are there.
-- Fast review: **Enter** approves and opens the next form, **↑/↓** moves in the list, **Ctrl+Z** takes the last approval back. Point at a value on the right to find it on the form.
+- Fast review: **Enter** approves and opens the next form, **↑/↓** moves in the list, **Ctrl+Z** takes back every step, one after the other, and **Ctrl+Shift+Z** repeats it. Point at a value on the right to find it on the form.
 - *Send back*: the reviewer found a mistake that the tool cannot see. The reasons go into the email draft for the student.
 - *Save PDFs* gives one ZIP file with the approved PDFs, `results.csv` and optional Outlook email drafts.
 - Easy start: a team imports one settings file and is ready. *Practice with sample data* shows the whole flow with invented students and does not touch the own settings.
+- Accessible: works with the keyboard alone, at 200 % zoom, with more contrast and with Windows contrast themes. `npm run test:ui` checks every view with axe-core (WCAG 2.1 A and AA).
 - Follows the light or dark appearance of the computer and uses its system font.
 
 ## Student self-check

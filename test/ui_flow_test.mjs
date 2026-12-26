@@ -28,6 +28,9 @@ await page.waitForTimeout(700); await page.keyboard.press('Enter'); await page.w
 expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === 1 && await names() !== first, 'Enter: approved, next form open');
 await page.keyboard.press('Control+z'); await page.waitForTimeout(700);
 expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === 0 && await names() === first, 'Ctrl+Z takes the approval back');
+await page.keyboard.press('Control+Shift+z'); await page.waitForTimeout(500);
+expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === 1, 'Ctrl+Shift+Z approves again');
+await page.keyboard.press('Control+z'); await page.waitForTimeout(700);
 // send back with a reason
 await page.click('#insp button:has-text("Send back")');
 await page.click('dialog .dfoot .primary');
@@ -44,6 +47,12 @@ await page.click('#insp button:has-text("Undo send back")'); await page.waitForT
 for (let i = 0; i < toReview + 1; i++) { await page.keyboard.press('Enter'); await page.waitForTimeout(900); }
 expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === toReview, `all ${toReview} forms approved with Enter`);
 expect((await page.locator('#pages').innerText()).includes('All reviewed'), 'summary when nothing is left');
+for (let i = 0; i < 3; i++) { await page.keyboard.press('Control+z'); await page.waitForTimeout(150); }
+expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === toReview - 3, 'undo works several times');
+await page.click('#btnMenu'); const mt = await page.locator('.menu').innerText();
+expect(/Undo Approve \S+/.test(mt) && /Redo Approve \S+/.test(mt), 'the menu names what undo and redo do'); await page.keyboard.press('Escape');
+for (let i = 0; i < 3; i++) { await page.keyboard.press('Control+y'); await page.waitForTimeout(150); }
+expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === toReview, 'redo brings all three back');
 await t.shot('flow_done');
 // a change of the signer asks first
 await page.click('#btnSigner'); await page.click('.pop .rowbtn >> nth=1'); await page.waitForTimeout(200);
@@ -51,7 +60,7 @@ expect((await page.locator('dialog.alert').innerText()).includes('again'), 'chan
 await page.click('dialog.alert button:has-text("Cancel")'); await page.waitForTimeout(200);
 expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === toReview, 'cancel keeps the approvals');
 // settings that are not on the forms keep the approvals
-await page.click('#btnSettings'); await page.click('.setnav button:has-text("Emails")'); await page.fill('.setbody textarea', 'Team'); await page.click('dialog .dfoot .primary'); await page.waitForTimeout(300);
+await page.keyboard.press('Control+,'); await page.click('.setnav button:has-text("Emails")'); await page.fill('.setbody textarea', 'Team'); await page.click('dialog .dfoot .primary'); await page.waitForTimeout(300);
 expect(Object.values(await t.cats()).filter((x) => x === 'approved').length === toReview, 'a new email signature keeps the approvals');
 expect((await t.save('test/out/flow.zip')) > 10000, 'ZIP download');
 await page.waitForTimeout(200);
@@ -68,16 +77,38 @@ await page.click('.row.k-missing >> nth=0');
 const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('.ask .dz')]);
 await fc.setFiles('test/fixtures/H_scan_with_textboxes.pdf'); await t.idle();
 expect(await page.evaluate(() => !!window.__tool.selected.result), 'a PDF added to an entry is filled in at once');
+// drag an unmatched file from the list to an entry
+await page.setInputFiles('#inAll', 'test/fixtures/F_word_empty.pdf'); await t.idle();
+const miss = await page.evaluate(() => window.__tool.entries.filter((e) => !e.file).length);
+await page.dragAndDrop('.row.k-loose >> nth=0', '.row.k-missing >> nth=0'); await t.idle();
+expect(await page.evaluate(() => window.__tool.entries.filter((e) => !e.file).length) === miss - 1, 'a file dragged to an entry belongs to it');
+await page.keyboard.press('Control+z'); await page.waitForTimeout(400);
+expect(await page.locator('.row.k-loose').count() === 1, 'undo takes the file back');
+await page.click('.row.k-approved >> nth=0', { button: 'right' });
+expect(await page.locator('.menu button:has-text("Edit data")').count() === 1, 'right click opens the menu of the entry'); await page.keyboard.press('Escape');
 // practice mode keeps the real work
 await page.click('#btnMenu'); await page.click('.menu button:has-text("Remove all")'); await page.waitForTimeout(300);
-if (await page.locator('dialog.alert').count()) await page.click('dialog.alert .primary');
-await page.waitForTimeout(200);
+expect(await page.locator('dialog.alert').count() === 0 && await page.locator('#dzAll').count() === 1, 'remove all: no question, because it can be undone');
+await page.click('.toast button'); await page.waitForTimeout(400);
+expect(await page.evaluate(() => window.__tool.entries.length) === n, 'undo brings all entries back');
+await page.click('#btnMenu'); await page.click('.menu button:has-text("Remove all")'); await page.waitForTimeout(200);
 const real = await page.evaluate(() => JSON.stringify(window.__tool.settings));
 await page.click('#btnPractice'); await t.idle();
 expect(await page.evaluate(() => window.__tool.practice && window.__tool.entries.length === 8), 'practice with 8 sample entries');
 await t.shot('flow_practice');
 await page.click('#btnEndPractice'); await page.waitForTimeout(200);
 expect(await page.evaluate(() => JSON.stringify(window.__tool.settings)) === real && await page.locator('#dzAll').count() === 1, 'after practice the own settings are back');
+// slow clicks while the tool works in the background must not get lost
+await page.click('#btnPractice'); await page.waitForSelector('.row.k-approved');
+let hits = 0; const N = 6;
+for (let i = 0; i < N && !(await page.evaluate(() => window.__tool.idle)); i++) {
+  const row = page.locator('.row').nth(i % 2 ? 0 : 4); const want = await row.locator('.nm').innerText(); const b = await row.boundingBox();
+  await page.mouse.move(b.x + 60, b.y + 20); await page.mouse.down(); await page.waitForTimeout(220); await page.mouse.up(); await page.waitForTimeout(60);
+  const cur = await page.evaluate(() => { const s = window.__tool.selected; return s ? `${s.record.firstName} ${s.record.lastName}` : ''; });
+  if (cur === want) hits++; else { hits = -99; console.log('   missed', want, 'got', cur); }
+}
+expect(hits >= 3, `slow clicks during the background work are not lost (${hits})`);
+await page.click('#btnEndPractice'); await page.waitForTimeout(200);
 await page.reload(); await page.waitForSelector('#start h1');
 expect(await page.evaluate(() => window.__tool.settings.hostUni) === 'Example Host University', 'settings survive a reload');
 await t.end();

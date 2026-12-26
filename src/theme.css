@@ -4,7 +4,7 @@
   color-scheme: light dark;
   --f: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", 'Public Sans', system-ui, sans-serif;
   --bg:#fff; --side:#f5f5f7; --desk:#e8e8ec; --pop:#fff; --card:#fff; --field:#fff;
-  --ink:#1d1d1f; --ink2:#424245; --muted:#6a6a6f; --faint:#a1a1a6;
+  --ink:#1d1d1f; --ink2:#424245; --muted:#5f5f64; --faint:#86868b;
   --line:rgba(0,0,0,.1); --line2:rgba(0,0,0,.18); --fill:rgba(0,0,0,.05); --fill2:rgba(0,0,0,.09);
   --accent:#2f6eb3; --accent-d:#265d99; --link:#1f5fa6; --sel:#dbe8f6; --ring:rgba(47,110,179,.35);
   --ok:#1f7a45; --warn:#945200; --bad:#c02a1d; --ok-f:#2e9e5b; --warn-f:#d98200; --bad-f:#d7372a;
@@ -13,7 +13,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg:#1e1e20; --side:#28282b; --desk:#131315; --pop:#2d2d30; --card:#2f2f33; --field:#1b1b1d;
-    --ink:#f5f5f7; --ink2:#d2d2d7; --muted:#a6a6ac; --faint:#77777d;
+    --ink:#f5f5f7; --ink2:#d2d2d7; --muted:#b0b0b6; --faint:#8b8b92;
     --line:rgba(255,255,255,.11); --line2:rgba(255,255,255,.22); --fill:rgba(255,255,255,.07); --fill2:rgba(255,255,255,.13);
     --accent:#3a78bc; --accent-d:#4886ca; --link:#86b9ee; --sel:#27456a; --ring:rgba(110,165,225,.5);
     --ok:#65cf92; --warn:#f2b45c; --bad:#ff8f83; --ok-f:#34a765; --warn-f:#d98200; --bad-f:#dc4a3d;
@@ -46,7 +46,7 @@ button.link:hover { background:none; text-decoration:underline; text-underline-o
 :focus-visible, .btn:focus-within { outline:3px solid var(--ring); outline-offset:1px; }
 input, select, textarea { font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--line2); border-radius:7px; min-height:32px; padding:0 10px; width:100%; }
 textarea { padding:8px 10px; resize:vertical; }
-input::placeholder { color:var(--faint); }
+input::placeholder, textarea::placeholder { color:var(--muted); opacity:1; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline:3px solid var(--ring); outline-offset:0; border-color:var(--accent); }
 input[type=radio], input[type=checkbox] { width:16px; min-height:16px; height:16px; accent-color:var(--accent); }
 kbd { font:inherit; font-size:12px; opacity:.75; }
@@ -86,3 +86,7 @@ kbd { font:inherit; font-size:12px; opacity:.75; }
 .toast button { background:none; color:#9ccaf8; padding:0; min-height:0; font-weight:600; }
 @keyframes up { from { opacity:0; transform:translate(-50%, 8px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; } .spin { animation-duration:2.5s !important; } }
+
+/* system settings: more contrast, Windows contrast themes */
+@media (prefers-contrast: more) { :root { --muted:var(--ink2); --faint:var(--ink2); --line:color-mix(in srgb, var(--ink) 45%, transparent); --line2:var(--ink2); } }
+@media (forced-colors: active) { .dot, .mk, .mark, .spin, .wait, .switch span, .bigcheck, #pbar, .pbar i { forced-color-adjust:none; } .row.on, .setnav button.on, .seg button.on { outline:2px solid Highlight; outline-offset:-2px; } button, .btn { border:1px solid ButtonBorder; } }

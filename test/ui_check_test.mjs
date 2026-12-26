@@ -51,7 +51,7 @@ async function shotCheck(file, family, want) {
 }
 await shotCheck('test/fixtures/Rossi_Giulia_exams.png', 'Rossi', ['is fine', 'Readable', 'is visible', 'Possible retake: 02.10.2026', '05.08.2026']);
 await page.screenshot({ path: 'test/shots/check_shot.png', fullPage: true });
-await shotCheck('test/out/Screenshot 2026.png', 'Bianchi', ['Rename the file', 'cannot find your name']);
+await shotCheck('test/out/Screenshot 2026.png', 'Bianchi', ['Rename the file', 'was not found on the screenshot']);
 // PDF with a wrong file name: no code
 fs.copyFileSync('test/fixtures/A_word_arrival.pdf', 'test/out/scan.pdf');
 await check('scan.pdf', 'arrival', ['Rename your file'], null, 'test/out');

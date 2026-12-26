@@ -103,6 +103,7 @@ let looseProofs = []; // exam list screenshots not assigned
 let uidCounter = 1;
 let query = '';
 let procDate = isoLocal(new Date()); // date of signature
+let datePicked = false; // true after somebody chose the date by hand
 let selected = null; // the entry or the unmatched file shown on the right
 let includeUnreviewed = false; // export option
 let unsaved = false; // approved PDFs that are not exported yet
@@ -148,7 +149,8 @@ function toast(msg, action = null, ms = 3200) {
     action ? h('button', { onclick: () => { t.remove(); action[1](); } }, action[0]) : null);
   toastEl = t;
   document.body.append(t);
-  setTimeout(() => { t.remove(); if (toastEl === t) toastEl = null; }, action ? Math.max(ms, 6000) : ms);
+  const go = () => { if (t.matches(':hover, :focus-within')) { setTimeout(go, 1500); return; } t.remove(); if (toastEl === t) toastEl = null; };
+  setTimeout(go, action ? Math.max(ms, 8000) : ms);
 }
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); toast('Copied to clipboard'); }
@@ -310,6 +312,29 @@ async function processEntry(e) {
   Object.assign(e, { result: res, exam: check.exam, auto: check.auto, checked: check.approve, autoChecked: check.approve });
   if (check.approve) unsaved = true;
 }
+
+// Undo and redo for everything a person does to the entries. A snapshot holds references only, so it is small.
+const history = []; const future = [];
+const snap = () => ({ csv, looseFiles: [...looseFiles], looseProofs: [...looseProofs], otherDept, unsaved, savedAs, selected, list: entries.map((e) => [e, { ...e, record: { ...e.record } }]) });
+function remember(label) { history.push({ label, state: snap() }); if (history.length > 200) history.shift(); future.length = 0; }
+function forgetHistory() { history.length = 0; future.length = 0; }
+function restore(s) {
+  entries = s.list.map(([e, v]) => {
+    const pending = !v.result || v.result.status === 'busy';
+    // filled in since then, with the same file and data: keep the newer result
+    if (pending && e.result && e.result.status !== 'busy' && !e.checked && v.file === e.file && v.proof === e.proof && JSON.stringify(v.record) === JSON.stringify(e.record)) return e;
+    const rev = (e.rev || 0) + 1;
+    Object.assign(e, v, { record: { ...v.record }, rev });
+    if (pending) e.result = null;
+    return e;
+  });
+  ({ csv, looseFiles, looseProofs, otherDept, unsaved, savedAs, selected } = s);
+  looseFiles = [...looseFiles]; looseProofs = [...looseProofs];
+  view = 'auto'; startKey = '';
+  changed(); reveal();
+}
+function undo() { const h = history.pop(); if (!h) return; future.push({ label: h.label, state: snap() }); restore(h.state); toast(`Undone: ${h.label}`, ['Redo', redo]); }
+function redo() { const f = future.pop(); if (!f) return; history.push({ label: f.label, state: snap() }); restore(f.state); toast(`Done again: ${f.label}`); }
 
 // Queue: every entry with a PDF is filled as soon as the setup is complete. No button needed.
 let running = false;
@@ -538,6 +563,11 @@ function renderBar() {
   btn.querySelector('span').textContent = n ? `Save ${plural(n, 'PDF')}` : 'Save PDFs';
   btn.disabled = !n && !(settings.emlDrafts && count('rejected'));
   btn.classList.toggle('primary', !review && !progress && !btn.disabled);
+  // who signs: always visible at the top
+  const prof = settings.profiles[settings.activeProfile] || {};
+  const label = prof.label || prof.name || 'Signer';
+  $('#signerName').textContent = prof.pp && !/p\.p\./.test(label) ? `${label} (p.p.)` : label;
+  $('#signerSub').textContent = `${procDate === isoLocal(new Date()) ? 'Today,' : 'Dated'} ${fmtDate(procDate)}${signer ? '' : ', no certificate'}`;
 }
 
 // --- list ------------------------------------------------------------------
@@ -552,70 +582,101 @@ function rowDetail(e, k) {
   const n = notesOf(e).length;
   return n ? `${type}, ${plural(n, 'note')}` : type;
 }
+const rowCache = new Map(); // key -> { sig, el }
+function reuse(key, sig, make) {
+  const c = rowCache.get(key);
+  if (c && c.sig === sig) return c.el;
+  const el = make(); const had = c && c.el === document.activeElement;
+  if (had) queueMicrotask(() => el.focus({ preventScroll: true }));
+  rowCache.set(key, { sig, el }); return el;
+}
+let dragItem = null; // an unmatched file that is dragged to an entry
+function canTake(e, ev) {
+  if (dragItem) return true;
+  const it = [...(ev.dataTransfer?.items || [])];
+  return it.length > 0 && it.length <= 2 && it.every((x) => x.kind === 'file' && (x.type === 'application/pdf' || /^image\//.test(x.type)));
+}
+function makeRow(it, k, mark, name, sub) {
+  const row = h('button', { class: `row k-${k}`, title: name.length > 26 ? name : null, 
+    // entries react to the press, not to the release: the list can move while the tool fills in forms
+    onmousedown: (ev) => { if (ev.button === 0 && isEntry(it)) select(it); },
+    onclick: () => { if (selected !== it) select(it); if (compact.matches) { sideOpen = false; layout(); } } },
+    mark, h('span', { class: 'rt' }, h('span', { class: 'nm' }, name), h('span', { class: 'sb' }, sub)));
+  if (!isEntry(it)) {
+    row.draggable = true;
+    row.addEventListener('dragstart', (ev) => { dragItem = it; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', it.name); });
+    row.addEventListener('dragend', () => { dragItem = null; });
+    return row;
+  }
+  row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); select(it); entryMenu(it, row, { x: ev.clientX, y: ev.clientY }); });
+  row.addEventListener('dragover', (ev) => { if (!canTake(it, ev)) return; ev.preventDefault(); row.classList.add('target'); });
+  row.addEventListener('dragleave', () => row.classList.remove('target'));
+  row.addEventListener('drop', (ev) => {
+    row.classList.remove('target');
+    if (!canTake(it, ev)) return;
+    ev.preventDefault(); ev.stopPropagation(); endDrag();
+    if (dragItem) { const f = dragItem; dragItem = null; assign(f, it); return; }
+    const fs = [...ev.dataTransfer.files].filter((f) => /\.pdf$/i.test(f.name) || PROOF_RE.test(f.name));
+    if (fs.length) attachTo(it, fs);
+  });
+  return row;
+}
 function renderList() {
   const box = $('#list');
-  const top = box.scrollTop;
-  const kids = [];
+  const kids = []; const used = new Set(); let tab = null;
+  const add = (key, sig, make) => { used.add(key); const el = reuse(key, sig, make); kids.push(el); return el; };
   for (const [k, label] of GROUPS) {
     const items = itemsOf(k);
     if (!items.length) continue;
     const shut = closed.has(k) && !query;
-    kids.push(h('button', { class: `ghead${shut ? ' shut' : ''}`, 'aria-expanded': String(!shut), tabindex: '-1', onclick: () => { if (closed.has(k)) closed.delete(k); else closed.add(k); renderList(); } },
+    add(`g-${k}`, `${items.length}|${shut}`, () => h('button', { class: `ghead${shut ? ' shut' : ''}`, 'aria-expanded': String(!shut), onclick: () => { if (closed.has(k)) closed.delete(k); else closed.add(k); renderList(); } },
       h('span', {}, label), h('span', { class: 'cnt' }, String(items.length)), icon('down')));
     if (shut) continue;
     for (const it of items) {
       const on = it === selected;
-      const mark = k === 'review' ? h('span', { class: 'dot' }) : k === 'busy' ? h('span', { class: 'spin' }) : h('span', { class: 'mk' }, icon(it.type === 'image' ? 'image' : MARK[k]));
-      const row = h('div', { class: `row k-${k}${on ? ' on' : ''}`, role: 'option', id: `row-${isEntry(it) ? it.uid : 'f' + [...looseFiles, ...looseProofs].indexOf(it)}`, 'aria-selected': String(on), onclick: () => { select(it); box.focus({ preventScroll: true }); } },
-        mark,
-        h('span', { class: 'rt' }, h('span', { class: 'nm' }, isEntry(it) ? nameOf(it) : it.name), h('span', { class: 'sb' }, isEntry(it) ? rowDetail(it, k) : (it.type === 'image' ? 'Exam list' : 'Form'))));
-      if (isEntry(it)) {
-        row.addEventListener('dragover', (ev) => { ev.preventDefault(); row.classList.add('target'); });
-        row.addEventListener('dragleave', () => row.classList.remove('target'));
-        row.addEventListener('drop', (ev) => { const fs = [...(ev.dataTransfer?.files || [])].filter((f) => /\.pdf$/i.test(f.name) || PROOF_RE.test(f.name)); if (!fs.length || ev.dataTransfer.files.length > 2) return; ev.preventDefault(); ev.stopPropagation(); endDrag(); attachTo(it, fs); });
-      }
-      kids.push(row);
+      const now = k === 'busy' && it.result; // only the form in work spins, the others wait
+      const name = isEntry(it) ? nameOf(it) : it.name;
+      const sub = isEntry(it) ? rowDetail(it, k) : (it.type === 'image' ? 'Exam list' : 'Form');
+      const el = add(isEntry(it) ? `e-${it.uid}` : `f-${it.name}-${it.bytes.length}`, [k, name, sub, !!now].join('|'), () => makeRow(it, k,
+        k === 'review' ? h('span', { class: 'dot' }) : now ? h('span', { class: 'spin' }) : k === 'busy' ? h('span', { class: 'wait' }) : h('span', { class: 'mk' }, icon(it.type === 'image' ? 'image' : MARK[k])), name, sub));
+      el.classList.toggle('on', on); el.setAttribute('aria-current', String(on)); el.tabIndex = -1;
+      if (on || !tab) tab = el;
     }
   }
+  if (tab) tab.tabIndex = 0;
   if (!kids.length) kids.push(h('div', { class: 'none' }, query ? `Nothing found for “${query}”.` : 'No entries.'));
   if (otherDept && !query) kids.push(h('div', { class: 'none small' }, `${plural(otherDept, 'entry', 'entries')} of other departments hidden.`));
-  box.replaceChildren(...kids);
-  box.scrollTop = top;
-  const sel = box.querySelector('.row.on');
-  box.setAttribute('aria-activedescendant', sel ? sel.id : '');
-  // signer at the bottom of the list
-  const prof = settings.profiles[settings.activeProfile] || {};
-  const label = prof.label || prof.name || 'Signer';
-  $('#signerName').textContent = prof.pp && !/p\.p\./.test(label) ? `${label} (p.p.)` : label;
-  $('#signerSub').textContent = `${procDate === isoLocal(new Date()) ? 'Today,' : 'Dated'} ${fmtDate(procDate)}${signer ? '' : ', no certificate'}`;
+  for (const key of [...rowCache.keys()]) if (!used.has(key)) rowCache.delete(key);
+  // move only what changed
+  kids.forEach((el, i) => { if (box.childNodes[i] !== el) box.insertBefore(el, box.childNodes[i] || null); });
+  while (box.childNodes.length > kids.length) box.lastChild.remove();
 }
+function reveal(focus = false) { const el = $('#list .row.on'); if (el) { el.scrollIntoView({ block: 'nearest' }); if (focus) el.focus({ preventScroll: true }); } }
 function select(it) {
   selected = it; view = 'auto'; zoom = 0;
-  render();
-  const el = $('#list .row.on'); if (el) el.scrollIntoView({ block: 'nearest' });
+  render(); reveal();
 }
 function step(d) {
   const p = visible(); if (!p.length) return;
   const i = p.indexOf(selected);
   select(p[i < 0 ? 0 : Math.max(0, Math.min(p.length - 1, i + d))]);
+  reveal(true);
 }
 
 // --- approve ---------------------------------------------------------------
-let lastApproved = null;
 function approve() {
   const e = selected;
   if (!isEntry(e) || cat(e) !== 'review') return;
   const list = itemsOf('review'); const i = list.indexOf(e);
-  e.checked = true; e.autoChecked = false; unsaved = true; lastApproved = e;
-  const next = list[i + 1] || list[i - 1] || entries.find((x) => cat(x) === 'review') || null;
-  selected = next; view = 'auto'; zoom = 0;
-  render();
-  const el = $('#list .row.on'); if (el) el.scrollIntoView({ block: 'nearest' });
-  toast(`${nameOf(e)} approved`, ['Undo', () => unapprove(e)]);
+  remember(`Approve ${nameOf(e)}`);
+  e.checked = true; e.autoChecked = false; unsaved = true;
+  selected = list[i + 1] || list[i - 1] || entries.find((x) => cat(x) === 'review') || null; view = 'auto'; zoom = 0;
+  render(); reveal();
+  toast(`${nameOf(e)} approved`, ['Undo', undo]);
 }
 function unapprove(e) {
-  if (!entries.includes(e)) return;
-  e.checked = false; e.autoChecked = false; if (lastApproved === e) lastApproved = null;
+  remember(`Remove approval of ${nameOf(e)}`);
+  e.checked = false; e.autoChecked = false; e.rev++;
   select(e);
 }
 
@@ -641,11 +702,12 @@ function sendBack(e) {
       const reasons = box.value.split('\n').map((x) => x.trim().replace(/^[-•]\s*/, '')).filter(Boolean);
       if (!reasons.length) { msg.textContent = 'Write at least one reason.'; box.focus(); return; }
       const list = itemsOf('review'); const i = list.indexOf(e);
+      remember(`Send back ${nameOf(e)}`);
       e.before = e.result; e.rev++; e.checked = false;
       e.result = { ...e.result, status: 'rejected', reasons, warnings: [], output: null };
       dlg.close();
       select(list[i + 1] || list[i - 1] || e);
-      toast(`${nameOf(e)} goes back to the student`, ['Show', () => select(e)]);
+      toast(`${nameOf(e)} goes back to the student`, ['Undo', undo]);
     } }, 'Send back')]);
   box.focus();
 }
@@ -655,9 +717,15 @@ let view = 'auto'; // filled | original | exam
 let zoom = 0; // 0 = fit width
 let hideInspector = false;
 const viewsOf = (e) => [READY.includes(e.result && e.result.status) && e.result.output && ['filled', 'Filled in'], e.file && ['original', 'Original'], e.proof && ['exam', 'Exam list']].filter(Boolean);
+let detailKey = '';
 function renderDetail() {
   const doc = $('#doc'); const insp = $('#insp');
   const e = selected;
+  const key = !e ? ['all', running, progress && progress.done, progress && progress.total, savedAs, unsaved, ...GROUPS.map(([k]) => count(k))].join('|')
+    : !isEntry(e) ? `file|${e.name}|${entries.filter((x) => !x.file).length}|${entries.length}`
+      : [e.uid, e.rev, cat(e), view, zoom, hideInspector, e.drafted, e.autoChecked, !!e.before, !!e.proof, e.result && (e.result.note || e.result.status), looseFiles.length, $('#pages').clientWidth].join('|');
+  if (key === detailKey) return;
+  detailKey = key;
   if (!e) { doc.className = 'plain'; insp.hidden = true; pageKey = ''; $('#docbar').replaceChildren(); $('#pages').replaceChildren(overview()); return; }
   if (!isEntry(e)) { renderLoose(e); return; }
   const k = cat(e);
@@ -667,10 +735,10 @@ function renderDetail() {
   doc.className = '';
   $('#docbar').replaceChildren(
     h('div', { class: 'dt' }, h('h2', {}, nameOf(e)), h('p', {}, [TYPE_LABEL[e.record.requestType], e.record.homeUni].filter(Boolean).join(', '))),
-    ...(views.length > 1 ? [h('div', { class: 'seg', role: 'tablist' }, views.map(([x, l]) => h('button', { role: 'tab', 'aria-selected': String(x === v), class: x === v ? 'on' : '', onclick: () => { view = x; zoom = 0; renderDetail(); } }, l)))] : []),
+    ...(views.length > 1 ? [h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, views.map(([x, l]) => h('button', { 'aria-pressed': String(x === v), class: x === v ? 'on' : '', onclick: () => { view = x; zoom = 0; renderDetail(); } }, l)))] : []),
     h('div', { class: 'tools' },
       v ? [h('button', { class: 'ib', title: 'Smaller', 'aria-label': 'Smaller', onclick: () => setZoom(-1) }, icon('minus')), h('button', { class: 'ib', title: 'Larger', 'aria-label': 'Larger', onclick: () => setZoom(1) }, icon('plus'))] : null,
-      h('button', { class: 'ib', id: 'btnMore', title: 'More', 'aria-label': 'More actions for this entry', onclick: (ev) => entryMenu(e, ev.currentTarget) }, icon('more')),
+      h('button', { class: 'ib', id: 'btnMore', title: 'More', 'aria-label': 'More actions for this entry', 'aria-haspopup': 'menu', onclick: (ev) => entryMenu(e, ev.currentTarget) }, icon('more')),
       k === 'missing' ? null : h('button', { class: `ib${hideInspector ? '' : ' on'}`, title: hideInspector ? 'Show details' : 'Hide details', 'aria-label': 'Details', 'aria-pressed': String(!hideInspector), onclick: () => { hideInspector = !hideInspector; pageKey = ''; renderDetail(); } }, icon('panel'))));
   insp.hidden = hideInspector && k !== 'missing';
   if (k === 'missing') {
@@ -687,8 +755,8 @@ function renderDetail() {
 function missingView(e) {
   return h('div', { class: 'ask' },
     h('button', { class: 'dz', onclick: () => pickFor(e) }, icon('drop'), h('b', {}, `Add the PDF of ${nameOf(e)}`), h('span', {}, e.record.fileName ? `The export names it ${e.record.fileName}` : 'Drop it here or click to choose it')),
-    looseFiles.length ? h('div', { class: 'grp' }, h('h3', {}, 'Is it one of these?'), h('div', { class: 'rows' }, looseFiles.map((f) => h('button', { class: 'rowbtn', onclick: () => { looseFiles.splice(looseFiles.indexOf(f), 1); setFile(e, f); } }, icon('file'), f.name)))) : null,
-    h('div', { class: 'center' }, h('button', { class: 'link', onclick: () => openEdit(e) }, 'Edit data'), h('button', { class: 'link danger', onclick: () => removeEntry(e) }, 'Delete entry')));
+    looseFiles.length ? h('div', { class: 'grp' }, h('h3', {}, 'Is it one of these?'), h('div', { class: 'rows' }, looseFiles.map((f) => h('button', { class: 'rowbtn', onclick: () => assign(f, e) }, icon('file'), f.name)))) : null,
+    h('div', { class: 'center' }, h('button', { class: 'link', onclick: () => openEdit(e) }, 'Edit data…'), h('button', { class: 'link danger', onclick: () => removeEntry(e) }, 'Delete entry')));
 }
 
 function renderLoose(f) {
@@ -696,14 +764,13 @@ function renderLoose(f) {
   $('#docbar').replaceChildren(h('div', { class: 'dt' }, h('h2', {}, f.name), h('p', {}, 'Not matched to an entry')));
   const img = f.type === 'image';
   const pool = entries.filter((e) => (img ? !e.proof : !e.file));
-  const drop = () => { const a = img ? looseProofs : looseFiles; a.splice(a.indexOf(f), 1); };
   const insp = $('#insp'); insp.hidden = false;
   insp.replaceChildren(h('div', { class: 'ibody' },
-    h('div', { class: 'verdict v-warn' }, h('h3', {}, 'Whose file is this?'), h('p', {}, 'Look at the name in the document and choose the student.')),
-    pool.length ? h('div', { class: 'rows' }, pool.map((e) => h('button', { class: 'rowbtn', onclick: () => { drop(); setFile(e, f); } }, h('span', {}, h('b', {}, nameOf(e)), h('small', {}, TYPE_LABEL[e.record.requestType] || ''))))) : h('p', { class: 'muted' }, 'Every entry already has a file.')),
+    h('div', { class: 'verdict v-warn' }, h('h3', {}, 'Whose file is this?'), h('p', {}, 'Look at the name in the document. Then choose the student, or drag the file to an entry on the left.')),
+    pool.length ? h('div', { class: 'rows' }, pool.map((e) => h('button', { class: 'rowbtn', onclick: () => assign(f, e) }, h('span', {}, h('b', {}, nameOf(e)), h('small', {}, TYPE_LABEL[e.record.requestType] || ''))))) : h('p', { class: 'muted' }, 'Every entry already has a file.')),
   h('div', { class: 'ifoot one' },
-    img ? null : h('button', { onclick: () => { drop(); const e = newEntry(); entries.push(e); setFile(e, f); openEdit(e); } }, 'New entry with this PDF'),
-    h('button', { class: 'danger', onclick: () => { drop(); selected = null; render(); } }, 'Remove file')));
+    img ? null : h('button', { onclick: () => { const e = newEntry(); assign(f, e); openEdit(e); } }, 'New entry with this PDF…'),
+    h('button', { class: 'danger', onclick: () => { remember(`Remove ${f.name}`); take(f); selected = null; render(); toast(`${f.name} removed`, ['Undo', undo]); } }, 'Remove file')));
   drawDoc({ uid: f.name, rev: f.bytes.length, file: f, proof: f }, img ? 'exam' : 'original');
 }
 
@@ -738,12 +805,12 @@ function renderInspector(e, k, v) {
   const notes = notesOf(e);
   const list = (a) => h('ul', {}, a.map((x) => h('li', {}, x)));
   const verdict = (c, t, ...more) => h('div', { class: `verdict v-${c}` }, h('h3', {}, t), more);
-  const edit = () => h('button', { onclick: () => openEdit(e) }, 'Edit data');
+  const edit = () => h('button', { onclick: () => openEdit(e) }, 'Edit data…');
 
   if (k === 'busy') body.append(h('div', { class: 'verdict' }, h('h3', {}, h('span', { class: 'spin' }), res && res.note ? res.note : 'Filling in the form')));
   if (k === 'review') {
     body.append(notes.length ? verdict('warn', 'Please look at this', list(notes)) : verdict('ok', 'No problems found', h('p', {}, 'Check the yellow values, the stamp and that no field is empty.')));
-    foot.append(h('button', { class: 'primary big', id: 'btnApprove', onclick: approve }, 'Approve', h('kbd', {}, '↩')), h('button', { onclick: () => sendBack(e) }, 'Send back'), edit());
+    foot.append(h('button', { class: 'primary big', id: 'btnApprove', onclick: approve }, 'Approve', h('kbd', {}, '↩')), h('button', { onclick: () => sendBack(e) }, 'Send back…'), edit());
   }
   if (k === 'approved') {
     body.append(verdict('ok', e.autoChecked ? 'Approved automatically' : 'Approved', e.autoChecked && e.auto ? list(e.auto.why) : null));
@@ -756,7 +823,7 @@ function renderInspector(e, k, v) {
     foot.append(
       r.email ? h('button', { class: `big${e.drafted ? '' : ' primary'}`, title: 'Outlook opens the file as a draft. Check it and click Send.', onclick: () => draftFor(e) }, icon(e.drafted ? 'check' : 'mail'), e.drafted ? 'Create email draft again' : 'Create email draft') : null,
       h('button', { onclick: () => copyText(rejectionMail(e)) }, 'Copy email text'),
-      e.before ? h('button', { onclick: () => { e.result = e.before; e.before = null; e.rev++; e.drafted = false; select(e); } }, 'Undo send back') : edit());
+      e.before ? h('button', { onclick: () => { remember(`Take back ${nameOf(e)}`); e.result = e.before; e.before = null; e.rev++; e.drafted = false; select(e); } }, 'Undo send back') : edit());
   }
   if (k === 'staff') {
     body.append(verdict('warn', res.status === 'manual' ? 'Please fill in this form by hand' : 'The tool cannot finish this form', list(notes)));
@@ -799,7 +866,11 @@ function renderInspector(e, k, v) {
 let allOpen = false;
 
 function overview() {
-  if (running) return h('div', { class: 'ask center' }, h('span', { class: 'spin big' }), h('h2', {}, 'Filling in the forms'), h('p', { class: 'muted' }, 'You can start to review as soon as the first form is ready.'));
+  if (running && progress) {
+    const pc = Math.round((progress.done / progress.total) * 100);
+    return h('div', { class: 'ask center' }, h('h2', {}, 'Filling in the forms'), h('div', { class: 'pbar', role: 'progressbar', 'aria-label': 'Filling in the forms', 'aria-valuenow': pc, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: `width:${Math.max(3, pc)}%` })),
+      h('p', { class: 'muted' }, 'The review can start as soon as the first form is ready.'));
+  }
   const n = count('approved'); const review = count('review'); const back = count('rejected');
   const lines = [['approved', 'approved'], ['review', 'to review'], ['staff', 'need your help'], ['loose', 'files without an entry'], ['missing', 'without a PDF'], ['rejected', 'back to the student']].filter(([k]) => count(k));
   const allDone = !review && (n || back);
@@ -834,7 +905,7 @@ async function drawDoc(e, v) {
   const src = v === 'filled' ? { bytes: e.result.output } : v === 'exam' ? e.proof : e.file;
   const width = Math.max(320, box.clientWidth - 48) * (zoom || 1);
   const stack = h('div', { class: 'stack' });
-  const show = () => { if (stop()) return; box.replaceChildren(stack); if (!same) box.scrollTop = 0; if (shown.uid !== e.uid) shown = { uid: e.uid, at: performance.now() }; };
+  const show = () => { if (stop()) return; box.replaceChildren(stack); if (!same) { box.scrollTop = 0; $('#work').scrollTop = 0; } if (shown.uid !== e.uid) shown = { uid: e.uid, at: performance.now() }; };
   if (src.type === 'image') {
     if (!src.url) src.url = URL.createObjectURL(new Blob([src.bytes]));
     const im = h('img', { class: 'sheetimg', src: src.url, alt: 'Exam list', style: `width:${Math.round(width)}px` });
@@ -894,8 +965,8 @@ function renderStart() {
   if (need === 'setup') {
     box.replaceChildren(h('div', { class: 'col' },
       h('h1', {}, 'Set up this computer'), h('p', { class: 'lead' }, 'You do this once. If your team has a settings file, import it and you are ready.'), wait,
-      h('div', { class: 'acts' }, importButton('Import settings file', 'primary big')),
-      h('div', { class: 'grp' }, h('h3', {}, 'Or enter the data yourself'), h('div', { class: 'rows' }, basics.map((x) => h('button', { class: `rowbtn${x.ok ? ' done' : ''}`, onclick: () => openSettings(x.tab) },
+      h('div', { class: 'acts' }, importButton('Import settings file…', 'primary big')),
+      h('div', { class: 'grp' }, h('h2', {}, 'Or enter the data by hand'), h('div', { class: 'rows' }, basics.map((x) => h('button', { class: `rowbtn${x.ok ? ' done' : ''}`, onclick: () => openSettings(x.tab) },
         h('span', {}, h('b', {}, x.t), h('small', {}, x.ok ? 'Done' : x.d)), icon(x.ok ? 'check' : 'right'))))),
       tryIt, privacy));
   } else if (need === 'cert') {
@@ -907,7 +978,7 @@ function renderStart() {
     box.replaceChildren(h('div', { class: 'col wide' },
       h('h1', {}, 'Drop your files here'),
       h('p', { class: 'lead' }, 'The export of the web form, the PDFs and the exam lists, all together.'),
-      h('button', { class: 'dz huge', id: 'dzAll', onclick: () => $('#inAll').click() }, icon('drop'), h('b', {}, 'Choose files'), h('span', {}, 'or drop them anywhere on this page')),
+      h('button', { class: 'dz huge', id: 'dzAll', onclick: () => $('#inAll').click() }, icon('drop'), h('b', {}, 'Choose files…'), h('span', {}, 'or drop them anywhere on this page')),
       h('p', { class: 'lead sm' }, 'The tool fills in, stamps and signs every form. You check the result and save the PDFs.'),
       tryIt, privacy));
   }
@@ -915,8 +986,8 @@ function renderStart() {
 
 function certForm(done, preset = null) {
   let file = preset;
-  const inp = h('input', { type: 'file', accept: '.p12,.pfx,application/x-pkcs12', class: 'vh', tabindex: '-1' });
-  const lbl = h('span', {}, file ? file.name : 'Choose certificate');
+  const inp = h('input', { type: 'file', accept: '.p12,.pfx,application/x-pkcs12', hidden: true });
+  const lbl = h('span', {}, file ? file.name : 'Choose certificate…');
   const pick = h('button', { class: 'field pick', type: 'button', onclick: () => inp.click() }, icon('key'), lbl);
   const pw = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Password of the certificate', 'aria-label': 'Password of the certificate' });
   const msg = h('p', { class: 'err', role: 'alert' });
@@ -929,7 +1000,7 @@ function certForm(done, preset = null) {
       const info = readCertificate(bytes, pw.value);
       signer = { p12: bytes, passphrase: pw.value, info };
       pw.value = '';
-      entries.forEach(reset);
+      entries.forEach(reset); forgetHistory();
       done();
     } catch (err) { msg.textContent = err.message; pw.select(); }
   };
@@ -956,6 +1027,7 @@ async function applySettings(next, msg) {
   const dept = next.department !== settings.department;
   settings = next;
   if (!saveSettings()) toast('This browser cannot store the settings. Save them with “Export settings”.'); else toast(msg);
+  if (refill) forgetHistory();
   if (dept && csv.headers.length) buildEntriesFromCSV(); else if (refill) entries.forEach(reset);
   changed();
   return true;
@@ -966,11 +1038,12 @@ function okToRefill() {
   if (!n) return Promise.resolve(true);
   return ask('Fill in all forms again?', `This change is on every form. You need to review ${n === 1 ? 'the form that you approved' : `the ${n} forms that you approved`} again.`, 'Fill in again');
 }
-function ask(title, text, action, danger = false) {
+function ask(title, text, action) {
   return new Promise((resolve) => {
     let ok = false;
     const dlg = h('dialog', { class: 'alert' }, h('h2', {}, title), h('p', {}, text),
-      h('div', { class: 'acts' }, h('button', { onclick: () => dlg.close() }, 'Cancel'), h('button', { class: danger ? 'primary red' : 'primary', autofocus: true, onclick: () => { ok = true; dlg.close(); } }, action)));
+      h('div', { class: 'acts' }, h('button', { onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'danger', onclick: () => { ok = true; dlg.close(); } }, action)));
+    dlg.setAttribute('role', 'alertdialog'); dlg.setAttribute('aria-label', title); dlg.tabIndex = -1; dlg.autofocus = true;
     dlg.addEventListener('close', () => { dlg.remove(); resolve(ok); });
     document.body.append(dlg); dlg.showModal();
   });
@@ -982,93 +1055,131 @@ function ask(title, text, action, danger = false) {
 async function startPractice() {
   if (practice) return;
   const data = JSON.parse(new TextDecoder().decode(b64ToBytes(window.__PRACTICE_B64)));
+  forgetHistory();
   practice = { settings, signer, procDate, csv, entries, looseFiles, looseProofs, otherDept, unsaved, savedAs };
   settings = { ...DEFAULT_SETTINGS, ...data.config.settings };
   signer = null; procDate = data.config.date; entries = []; looseFiles = []; looseProofs = []; otherDept = 0; unsaved = false; savedAs = ''; selected = null; query = ''; $('#search').value = '';
   csv = { headers: [], rows: [], mapping: {}, defaultType: '' };
   await handleFiles(Object.entries(data.files).map(([n, b]) => new File([b64ToBytes(b)], n)));
+  forgetHistory();
 }
 function endPractice() {
   if (!practice) return;
   entries.forEach((e) => { e.rev++; });
   ({ settings, signer, procDate, csv, entries, looseFiles, looseProofs, otherDept, unsaved, savedAs } = practice);
-  practice = null; selected = null; startKey = '';
+  practice = null; selected = null; startKey = ''; forgetHistory();
   changed();
 }
-async function startOver() {
-  if (unsaved && !(await ask('Remove all entries?', 'Some approved PDFs are not saved yet. They are lost if you continue.', 'Remove all', true))) return;
+function startOver() {
   if (practice) { endPractice(); return; }
+  remember('Remove all entries');
   entries.forEach((e) => { e.rev++; });
-  entries = []; looseFiles = []; looseProofs = []; otherDept = 0; unsaved = false; savedAs = ''; selected = null; lastApproved = null;
+  entries = []; looseFiles = []; looseProofs = []; otherDept = 0; unsaved = false; savedAs = ''; selected = null;
   csv = { headers: [], rows: [], mapping: {}, defaultType: '' };
   startKey = '';
   render();
+  toast('All entries removed', ['Undo', undo]);
 }
 
 // ---------------------------------------------------------------------------
 // Menus and popovers
 // ---------------------------------------------------------------------------
 let openPop = null;
-function closePop() { if (openPop) { const p = openPop; openPop = null; p.el.remove(); p.anchor.classList.remove('open'); p.anchor.setAttribute('aria-expanded', 'false'); } }
-function popover(anchor, el, { up = false, left = false } = {}) {
-  const again = openPop && openPop.anchor === anchor;
+function closePop(cancel = false) {
+  if (!openPop) return;
+  const p = openPop; openPop = null;
+  p.el.remove(); p.anchor.classList.remove('open'); p.anchor.setAttribute('aria-expanded', 'false');
+  if (!cancel && p.onClose) p.onClose();
+}
+function popover(anchor, el, { left = false, at = null, onClose = null } = {}) {
+  const again = openPop && openPop.anchor === anchor && !at;
   closePop();
   if (again) return;
   document.body.append(el);
   anchor.classList.add('open'); anchor.setAttribute('aria-expanded', 'true');
   const b = anchor.getBoundingClientRect();
-  const y = up ? b.top - el.offsetHeight - 6 : b.bottom + 6;
+  const y = at ? at.y : b.bottom + 6;
   el.style.top = `${Math.max(8, Math.min(y, window.innerHeight - el.offsetHeight - 8))}px`;
-  el.style.left = `${Math.max(8, Math.min(left ? b.left : b.right - el.offsetWidth, window.innerWidth - el.offsetWidth - 8))}px`;
-  openPop = { el, anchor };
-  const f = el.querySelector('button, input'); if (f) f.focus({ preventScroll: true });
+  el.style.left = `${Math.max(8, Math.min(at ? at.x : left ? b.left : b.right - el.offsetWidth, window.innerWidth - el.offsetWidth - 8))}px`;
+  openPop = { el, anchor, onClose };
+  const f = el.querySelector('button:not(:disabled), input'); if (f) f.focus({ preventScroll: true });
 }
-function menu(anchor, items) {
-  const m = h('div', { class: 'menu', role: 'menu' }, items.filter(Boolean).map((it) => (it === '-' ? h('hr') : h('button', { role: 'menuitem', class: it[3] || '', onclick: () => { closePop(); it[2](); } }, icon(it[0]), it[1]))));
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
+const keys = (k, shift = false) => (MAC ? `${shift ? '⇧' : ''}⌘${k}` : `Ctrl+${shift ? 'Shift+' : ''}${k}`);
+/** items: '-' or { t: label, f: action, k: shortcut, off: not available, on: ticked, danger } */
+function menu(anchor, items, at = null) {
+  const ticks = items.some((x) => x.on !== undefined);
+  const m = h('div', { class: `menu${ticks ? ' ticks' : ''}`, role: 'menu' }, items.map((it) => (it === '-' ? h('hr', { role: 'separator' })
+    : h('button', { role: it.on === undefined ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': it.on === undefined ? null : String(it.on), disabled: !!it.off, class: it.danger ? 'danger' : '', onclick: () => { closePop(); it.f(); } },
+      ticks ? h('span', { class: 'tick' }, it.on ? icon('check') : null) : null, h('span', {}, it.t), it.k ? h('kbd', {}, it.k) : null))));
   m.addEventListener('keydown', (ev) => {
-    if (!['ArrowDown', 'ArrowUp'].includes(ev.key)) return;
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(ev.key)) return;
     ev.preventDefault(); ev.stopPropagation();
-    const bs = [...m.querySelectorAll('button')]; const i = bs.indexOf(document.activeElement);
-    bs[(i + (ev.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus();
+    const bs = [...m.querySelectorAll('button:not(:disabled)')]; const i = bs.indexOf(document.activeElement);
+    bs[ev.key === 'Home' ? 0 : ev.key === 'End' ? bs.length - 1 : (i + (ev.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus();
   });
-  popover(anchor, m);
+  popover(anchor, m, { at });
 }
-function entryMenu(e, anchor) {
-  const k = cat(e); const r = e.record;
+function entryMenu(e, anchor, at = null) {
+  const k = cat(e); const r = e.record; const done = ['review', 'approved'].includes(k);
   menu(anchor, [
-    ['edit', 'Edit data', () => openEdit(e)],
-    ['file', e.file ? 'Replace the PDF' : 'Add the PDF', () => pickFor(e)],
-    e.file && ['redo', 'Fill in again', () => { reset(e); changed(); }],
-    e.file && ['x', 'Remove the PDF from this entry', () => { looseFiles.push(e.file); e.file = null; reset(e); changed(); }],
+    { t: 'Edit data…', f: () => openEdit(e) },
+    { t: e.file ? 'Replace PDF…' : 'Add PDF…', f: () => pickFor(e) },
+    { t: 'Fill in again', off: !e.file, f: () => { remember(`Fill in ${nameOf(e)} again`); reset(e); changed(); } },
+    { t: 'Remove PDF from entry', off: !e.file, f: () => { remember(`Remove PDF of ${nameOf(e)}`); looseFiles.push(e.file); e.file = null; reset(e); changed(); } },
     '-',
-    ['review', 'approved'].includes(k) && ['download', 'Save this PDF', () => savePdf(e)],
-    ['review', 'approved', 'rejected'].includes(k) && r.email && ['mail', 'Create email draft', () => draftFor(e)],
-    k === 'rejected' && ['copy', 'Copy the reasons', () => copyText(e.result.reasons.join('\n'))],
-    ['trash', 'Delete entry', () => removeEntry(e), 'danger'],
-  ]);
+    { t: 'Save this PDF', off: !done, f: () => savePdf(e) },
+    { t: 'Create email draft', off: !(done || k === 'rejected') || !r.email, f: () => draftFor(e) },
+    { t: 'Copy reasons', off: k !== 'rejected', f: () => copyText(e.result.reasons.join('\n')) },
+    '-',
+    { t: 'Delete entry', danger: true, f: () => removeEntry(e) },
+  ], at);
 }
 function mainMenu(anchor) {
+  const u = history[history.length - 1]; const f = future[future.length - 1]; const w = !!working();
   menu(anchor, [
-    ['plus', 'New entry by hand', () => { const e = newEntry(); entries.push(e); selected = e; render(); openEdit(e, true); }],
-    csv.headers.length && ['table', 'Columns of the export', openMapping],
-    ['hash', 'Anchor reference', openAnchors],
-    working() && '-',
-    working() && ['download', 'Save the results list', () => download(`results_${today()}.csv`, strToU8(resultsCSV()), 'text/csv')],
-    count('review') && [includeUnreviewed ? 'check' : 'file', includeUnreviewed ? 'Unreviewed PDFs are included' : 'Include unreviewed PDFs when saving', () => { includeUnreviewed = !includeUnreviewed; render(); }],
-    working() && '-',
-    working() && ['trash', 'Remove all entries', startOver, 'danger'],
+    { t: u ? `Undo ${u.label}` : 'Undo', off: !u, k: keys('Z'), f: undo },
+    { t: f ? `Redo ${f.label}` : 'Redo', off: !f, k: keys('Z', true), f: redo },
+    '-',
+    { t: 'New entry…', off: !setupReady(), f: () => { remember('New entry'); const e = newEntry(); entries.push(e); selected = e; render(); openEdit(e, true); } },
+    { t: 'Columns of export…', off: !csv.headers.length, f: openMapping },
+    '-',
+    { t: 'Include unreviewed PDFs', off: !count('review') && !includeUnreviewed, on: includeUnreviewed, f: () => { includeUnreviewed = !includeUnreviewed; render(); } },
+    { t: 'Save results list', off: !w, f: () => download(`results_${today()}.csv`, strToU8(resultsCSV()), 'text/csv') },
+    '-',
+    { t: 'Anchor reference', f: openAnchors },
+    { t: 'Settings…', k: keys(','), f: () => openSettings() },
+    '-',
+    { t: practice ? 'End practice' : 'Remove all entries', off: !w, danger: !practice, f: startOver },
   ]);
 }
+// a change that affects every form: ask if approvals would be lost, then fill in again
+async function refillWith(fn) { closePop(); if (!(await okToRefill())) return; fn(); entries.forEach(reset); forgetHistory(); changed(); }
+/** The tab can stay open overnight. The date of signature follows the calendar until somebody picks one. */
+function followCalendar() {
+  const now = isoLocal(new Date());
+  if (practice || datePicked || procDate === now) return;
+  if (!entries.some((e) => e.result)) { procDate = now; render(); return; }
+  render();
+  toast(`The forms are dated ${fmtDate(procDate)}`, ['Use today', () => refillWith(() => { procDate = now; })]);
+}
+window.addEventListener('focus', followCalendar);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) followCalendar(); });
 // who signs, on which date, with which certificate
 function signerPopover(anchor) {
-  const set = async (fn) => { closePop(); if (!(await okToRefill())) return; fn(); entries.forEach(reset); changed(); };
-  const date = h('input', { type: 'date', id: 'procDate', value: procDate, onchange: (ev) => { const v = ev.target.value; if (v) set(() => { procDate = v; }); } });
+  // the browser reports every typed digit as a change, so the date counts when the popover closes (Escape drops it)
+  let typed = '';
+  const set = (fn) => { const d = typed; typed = ''; return refillWith(() => { fn(); if (d) { procDate = d; datePicked = d !== isoLocal(new Date()); } }); };
+  const useDate = () => { if (typed) set(() => {}); };
+  const date = h('input', { type: 'date', id: 'procDate', value: procDate, min: '2020-01-01', max: '2099-12-31',
+    oninput: (ev) => { const v = ev.target.value; typed = v && v !== procDate && ev.target.validity.valid ? v : ''; },
+    onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); closePop(); $('#btnSigner').focus(); } } });
   popover(anchor, h('div', { class: 'pop' },
     h('h3', {}, 'Sign as'),
     h('div', { class: 'rows' }, settings.profiles.map((p, i) => h('button', { class: `rowbtn${i === settings.activeProfile ? ' sel' : ''}`, onclick: () => { if (i === settings.activeProfile) closePop(); else set(() => { settings = { ...settings, activeProfile: i }; saveSettings(); }); } },
       h('span', {}, h('b', {}, p.label || p.name || `Profile ${i + 1}`), h('small', {}, `${p.pp ? 'p.p. ' : ''}${p.name || 'no name yet'}`)), i === settings.activeProfile ? icon('check') : null))),
     h('label', { class: 'line' }, 'Date of signature', date),
-    h('div', { class: 'line' }, h('span', {}, 'Certificate', h('small', {}, signer ? signer.info.name : 'not loaded')), h('button', { id: 'btnCert', onclick: () => { closePop(); openCertificates(); } }, signer ? 'Details' : 'Load'))), { up: true, left: true });
+    h('div', { class: 'line' }, h('span', {}, 'Certificate', h('small', {}, signer ? signer.info.name : 'not loaded')), h('button', { id: 'btnCert', onclick: () => { closePop(); openCertificates(); } }, signer ? 'Details…' : 'Load…'))), { left: true, onClose: useDate });
 }
 
 // ---------------------------------------------------------------------------
@@ -1076,12 +1187,22 @@ function signerPopover(anchor) {
 // ---------------------------------------------------------------------------
 function emptyRecord() { const r = {}; for (const [f] of FIELDS) r[f] = ''; r.requestType = csv.defaultType || ''; return r; }
 const newEntry = () => ({ uid: uidCounter++, record: emptyRecord(), file: null, result: null, checked: false, manual: true });
+/** Take an unmatched file out of its list. */
+function take(f) { const a = looseProofs.includes(f) ? looseProofs : looseFiles; const i = a.indexOf(f); if (i >= 0) a.splice(i, 1); }
+function assign(f, e) {
+  remember(`Assign ${f.name}`);
+  take(f); if (!entries.includes(e)) entries.push(e);
+  setFile(e, f);
+  toast(`${f.name} belongs to ${nameOf(e)}`, ['Undo', undo]);
+}
 function setFile(e, file) {
   if (file.type === 'image') { e.proof = file; if (!e.record.screenshot) e.record.screenshot = file.name; } else e.file = file;
   reset(e); selected = e; view = 'auto';
   changed();
 }
 async function attachTo(e, list) {
+  if (!list.length) return;
+  remember(`Add ${list.length === 1 ? list[0].name : 'files'}`);
   for (const f of list) setFile(e, { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()), type: PROOF_RE.test(f.name) ? 'image' : 'pdf' });
 }
 function pickFor(e) {
@@ -1093,8 +1214,9 @@ function savePdf(e) { download(outputName(e.record, e.result.phase), e.result.ou
 function draftFor(e) { download(emlName(e), emlDraft(e), 'message/rfc822'); e.drafted = true; render(); toast('Email draft saved. Open it in Outlook, check it and click Send.'); }
 function removeEntry(e) {
   const i = entries.indexOf(e); if (i < 0) return;
+  remember(`Delete ${nameOf(e)}`);
   entries.splice(i, 1); selected = null; render();
-  toast(`${nameOf(e)} deleted`, ['Undo', () => { entries.splice(i, 0, e); select(e); }]);
+  toast(`${nameOf(e)} deleted`, ['Undo', undo]);
 }
 
 // ---------------------------------------------------------------------------
@@ -1106,6 +1228,7 @@ function sheet(title, body, buttons = [], opts = {}) {
     opts.raw ? body : h('div', { class: 'dbody' }, body),
     h('div', { class: 'dfoot' }, buttons));
   dlg.addEventListener('close', () => { dlg.remove(); if (opts.onclose) opts.onclose(); });
+  dlg.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.tagName === 'INPUT' && !['checkbox', 'file'].includes(ev.target.type)) { const b = dlg.querySelector('.dfoot .primary'); if (b) { ev.preventDefault(); b.click(); } } });
   document.body.append(dlg);
   dlg.showModal();
   return dlg;
@@ -1147,6 +1270,7 @@ function openEdit(e, isNew = false) {
     body.append(h('h3', {}, g), grid);
   }
   const save = () => {
+    if (!isNew) remember(`Edit ${nameOf(e)}`);
     for (const [f] of FIELDS) if (inputs[f]) e.record[f] = inputs[f].value.trim();
     reset(e);
     dlg.close(); changed();
@@ -1154,7 +1278,7 @@ function openEdit(e, isNew = false) {
   const dlg = sheet(isNew ? 'New entry' : nameOf(e), body, [
     h('button', { onclick: () => dlg.close() }, 'Cancel'),
     h('button', { class: 'primary', onclick: save }, 'Save'),
-  ], { cls: 'wide', onclose: () => { if (isNew && !e.file && !e.record.lastName && !e.record.firstName) { const i = entries.indexOf(e); if (i >= 0) { entries.splice(i, 1); selected = null; render(); } } } });
+  ], { cls: 'wide', onclose: () => { if (isNew && !e.file && !e.record.lastName && !e.record.firstName) { const i = entries.indexOf(e); if (i >= 0) { entries.splice(i, 1); selected = null; history.pop(); render(); } } } });
 }
 
 const ESSENTIAL = ['lastName', 'firstName', 'requestType', 'fileName'];
@@ -1171,16 +1295,17 @@ function openMapping() {
     line('Request type, if the column is missing', h('select', { onchange: (ev) => { def = ev.target.value; } }, h('option', { value: '' }, 'Guess from the dates'), ['arrival', 'departure', 'both'].map((t) => h('option', { value: t, selected: csv.defaultType === t }, TYPE_LABEL[t]))))));
   const dlg = sheet('Columns of the export', body, [
     h('button', { onclick: () => dlg.close() }, 'Cancel'),
-    h('button', { class: 'primary', onclick: async () => { dlg.close(); if (!(await okToRefill())) return; csv.mapping = map; csv.defaultType = def; buildEntriesFromCSV(); changed(); } }, 'Use these columns'),
+    h('button', { class: 'primary', onclick: async () => { dlg.close(); if (!(await okToRefill())) return; csv.mapping = map; csv.defaultType = def; forgetHistory(); buildEntriesFromCSV(); changed(); } }, 'Use these columns'),
   ]);
 }
 
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
-function openSettings(tab = 'uni') {
+let lastPane = 'uni';
+function openSettings(tab = lastPane) {
   const s = JSON.parse(JSON.stringify(settings));
-  const line = (label, sub, control, hint = '') => h('div', { class: 'line' }, h('span', {}, label, sub ? h('small', {}, sub) : null, hint ? h('small', {}, hint) : null), control);
+  const line = (label, sub, control, hint = '') => { if (['INPUT', 'SELECT'].includes(control.tagName) && !control.hasAttribute('aria-label')) control.setAttribute('aria-label', label); return h('div', { class: 'line' }, h('span', {}, label, sub ? h('small', {}, sub) : null, hint ? h('small', {}, hint) : null), control); };
   const field = (key, label, sub = '', type = 'text', hint = '') => {
     const inp = h('input', { type, value: s[key] ?? '', 'aria-label': label, class: type === 'number' || sub === 'MM-DD' ? 'short' : '', placeholder: sub === 'MM-DD' ? 'MM-DD' : '' });
     inp.addEventListener('input', () => { s[key] = type === 'number' ? Number(inp.value) : inp.value; });
@@ -1205,7 +1330,7 @@ function openSettings(tab = 'uni') {
   const stampInp = h('input', { type: 'file', class: 'vh', accept: 'image/png,image/jpeg' });
   const showStamp = () => stampBox.replaceChildren(
     s.stampDataUrl ? h('img', { class: 'stampprev', src: s.stampDataUrl, alt: 'Stamp' }) : h('span', {}, 'No image yet', h('small', {}, 'PNG with a transparent background. The signature is part of the image.')),
-    h('div', { class: 'acts' }, s.stampDataUrl ? h('button', { class: 'link danger', onclick: () => { s.stampDataUrl = ''; showStamp(); } }, 'Remove') : null, h('label', { class: 'btn' }, s.stampDataUrl ? 'Replace' : 'Choose image', stampInp)));
+    h('div', { class: 'acts' }, s.stampDataUrl ? h('button', { class: 'link danger', onclick: () => { s.stampDataUrl = ''; showStamp(); } }, 'Remove') : null, h('label', { class: 'btn' }, s.stampDataUrl ? 'Replace…' : 'Choose image…', stampInp)));
   stampInp.addEventListener('change', () => { const f = stampInp.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { s.stampDataUrl = rd.result; showStamp(); }; rd.readAsDataURL(f); });
   showStamp();
   const pw = h('input', { type: 'password', value: s.ownerPassword || '', 'aria-label': 'Owner password', oninput: (ev) => { s.ownerPassword = ev.target.value; } });
@@ -1217,7 +1342,7 @@ function openSettings(tab = 'uni') {
       card(field('hostUni', 'Host university', '#HOSTUNI#'), field('erasmus', 'Erasmus code', '#ERASMUS#'), field('faculty', 'School or department', '#FACULTY#'), field('address', 'Address', '#ADDRESS#'), field('contact', 'Contact email', '#CONTACT#'), field('phone', 'Phone', '#PHONE#'), field('place', 'Place of signature', '#PLACE#'))]],
     ['sign', 'Signers and stamp', () => !s.stampDataUrl || !(s.profiles[0] || {}).name, () => [
       h('h3', {}, 'Stamp with signature'), h('div', { class: 'card' }, stampBox, field('stampWidthMm', 'Width in mm', '', 'number')),
-      h('h3', {}, 'Signers'), h('p', { class: 'muted' }, 'Choose who signs at the bottom left of the main window.'), profBox]],
+      h('h3', {}, 'Signers'), h('p', { class: 'muted' }, 'Choose who signs at the top of the main window.'), profBox]],
     ['sec', 'Protection', () => false, () => [
       card(toggle('requireSignature', 'Require a digital signature', 'Recommended. Nobody can work without a certificate. PDF readers block changes to a signed PDF, and every change makes the signature invalid.')),
       h('h3', {}, 'Without a certificate'),
@@ -1244,7 +1369,7 @@ function openSettings(tab = 'uni') {
       h('textarea', { rows: 4, 'aria-label': 'Signature', oninput: (ev) => { s.mailSignature = ev.target.value; } }, s.mailSignature || '')]],
     ['backup', 'Share with the team', () => false, () => [
       h('p', { class: 'muted' }, 'Export the settings once and give the file to your team. Everyone imports it and is ready. It never contains a certificate.'),
-      card(h('div', { class: 'line' }, h('span', {}, 'Settings file', h('small', {}, 'It contains the stamp and the owner password. Store it like a password.')), h('div', { class: 'acts' }, importButton('Import'), h('button', { onclick: () => download('confirmation-tool-settings.json', strToU8(JSON.stringify(s, null, 1)), 'application/json') }, 'Export'))))]],
+      card(h('div', { class: 'line' }, h('span', {}, 'Settings file', h('small', {}, 'It contains the stamp and the owner password. Store it like a password.')), h('div', { class: 'acts' }, importButton('Import…'), h('button', { onclick: () => download('confirmation-tool-settings.json', strToU8(JSON.stringify(s, null, 1)), 'application/json') }, 'Export'))))]],
     ['about', 'About', () => false, () => [
       card(h('div', { class: 'line' }, h('span', {}, 'Version'), h('span', { class: 'muted' }, TOOL_VERSION)),
         h('div', { class: 'line' }, h('span', {}, 'Your data', h('small', {}, 'The tool works offline and sends nothing. Entries are gone when you close the tab. Only the settings stay in this browser. The certificate is never stored.')))),
@@ -1256,14 +1381,16 @@ function openSettings(tab = 'uni') {
   const go = (k) => {
     nav.replaceChildren(...SECTIONS.map(([key, label, todo]) => h('button', { class: key === k ? 'on' : '', 'aria-current': key === k ? 'page' : null, onclick: () => go(key) }, label, todo() ? h('span', { class: 'todo', title: 'Something is missing here' }) : null)));
     if (!built[k]) built[k] = SECTIONS.find(([key]) => key === k)[3]();
-    content.replaceChildren(...built[k]); content.scrollTop = 0;
+    content.replaceChildren(...built[k]); content.scrollTop = 0; lastPane = k;
+    const t = document.querySelector('dialog.settings h2'); if (t) t.textContent = SECTIONS.find(([key]) => key === k)[1];
   };
   go(tab);
-  const dlg = sheet('Settings', h('div', { class: 'set' }, nav, content), [
+  const dlg = sheet(SECTIONS.find(([key]) => key === tab)[1], h('div', { class: 'set' }, nav, content), [
     practice ? h('span', { class: 'muted grow' }, 'Practice: changes are not stored.') : null,
     h('button', { onclick: () => dlg.close() }, 'Cancel'),
     h('button', { class: 'primary', onclick: async () => { if (await applySettings(s, 'Settings saved')) dlg.close(); } }, 'Save'),
   ], { cls: 'settings', raw: true });
+  dlg.setAttribute('aria-label', 'Settings');
 }
 
 function openCertificates(file = null) {
@@ -1284,7 +1411,7 @@ function openCertificates(file = null) {
       certForm(() => { file = null; startKey = ''; changed(); dlg.close(); toast(`Signing as ${signer.info.name}`); }, file),
     ]));
   };
-  const stop = async () => { if (!(await okToRefill())) return; signer = null; entries.forEach(reset); startKey = ''; dlg.close(); changed(); toast('Certificate removed'); };
+  const stop = async () => { if (!(await okToRefill())) return; signer = null; entries.forEach(reset); forgetHistory(); startKey = ''; dlg.close(); changed(); toast('Certificate removed'); };
   const dlg = sheet('Certificate', box, [
     signer && !file ? h('button', { class: 'danger', onclick: stop }, 'Stop using it') : null, h('span', { class: 'grow' }),
     h('button', { onclick: () => dlg.close() }, signer && !file ? 'Done' : 'Cancel'),
@@ -1320,19 +1447,31 @@ async function handleFiles(files) {
   const by = (re) => files.filter((f) => re.test(f.name));
   const json = by(/\.json$/i); const cert = by(/\.(p12|pfx)$/i); const csvs = by(/\.(csv|txt)$/i);
   const rest = files.filter((f) => ![...json, ...cert, ...csvs].includes(f));
+  if (csvs.length || rest.length) { if (csvs.length && !(await okToRefill())) return; remember(files.length === 1 ? `Add ${files[0].name}` : 'Add files'); }
   if (json.length) await importSettings(json[0]);
-  if (csvs.length) { if (!(await okToRefill())) return; await loadCsvFile(csvs[0]); }
+  if (csvs.length && !practice && !datePicked) procDate = isoLocal(new Date()); // everything is filled in again anyway
+  if (csvs.length) await loadCsvFile(csvs[0]);
   if (csvs.length > 1) toast('Only one export at a time. The tool uses the first one.');
   if (rest.length) await addPdfFiles(rest);
   changed();
   if (cert.length) openCertificates(cert[0]);
   if (csvs.length && missingColumns().length) openMapping();
 }
+// The list can be hidden. On a narrow window or with a large zoom it lies over the form and starts hidden.
+const compact = window.matchMedia('(max-width: 860px)');
+let sideOpen = true;
+function layout() {
+  document.body.classList.toggle('noside', !sideOpen);
+  const b = $('#btnSide'); b.setAttribute('aria-expanded', String(sideOpen)); b.title = sideOpen ? 'Hide list' : 'Show list';
+  if (working()) renderDetail();
+}
 function endDrag() { depth = 0; document.body.classList.remove('dragging'); }
 let depth = 0;
 
 window.addEventListener('DOMContentLoaded', () => {
-  $('#btnSettings').addEventListener('click', () => openSettings());
+  $('#btnSide').addEventListener('click', () => { sideOpen = !sideOpen; layout(); });
+  const fit = () => { sideOpen = !compact.matches; layout(); };
+  compact.addEventListener('change', fit); fit();
   $('#btnMenu').addEventListener('click', (ev) => mainMenu(ev.currentTarget));
   $('#btnAdd').addEventListener('click', () => $('#inAll').click());
   $('#btnZip').addEventListener('click', exportZip);
@@ -1343,9 +1482,10 @@ window.addEventListener('DOMContentLoaded', () => {
   // drop files anywhere on the page
   window.addEventListener('dragenter', (ev) => { if ([...(ev.dataTransfer?.types || [])].includes('Files')) { depth++; document.body.classList.add('dragging'); } });
   window.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) endDrag(); });
-  window.addEventListener('dragover', (ev) => ev.preventDefault());
+  window.addEventListener('dragover', (ev) => { if (!dragItem) ev.preventDefault(); });
   window.addEventListener('drop', (ev) => {
     ev.preventDefault(); endDrag();
+    if (dragItem) { dragItem = null; return; }
     if (document.querySelector('dialog[open]')) return;
     const fs = [...(ev.dataTransfer?.files || [])]; if (!fs.length) return;
     // one PDF dropped while an entry without PDF is open belongs to this entry
@@ -1353,16 +1493,18 @@ window.addEventListener('DOMContentLoaded', () => {
   });
   document.addEventListener('mousedown', (ev) => { if (openPop && !openPop.el.contains(ev.target) && !openPop.anchor.contains(ev.target)) closePop(); });
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') { if (openPop) { const a = openPop.anchor; closePop(); a.focus(); } else if (ev.target === $('#search')) { $('#search').value = ''; query = ''; $('#list').focus(); render(); } return; }
-    if (openPop || document.querySelector('dialog[open]') || !working()) return;
+    if (ev.key === 'Escape') { if (openPop) { const a = openPop.anchor; closePop(true); a.focus(); } else if (ev.target === $('#search')) { $('#search').value = ''; query = ''; render(); reveal(true); } return; }
+    if (openPop || document.querySelector('dialog[open]')) return;
     const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(ev.target.tagName);
-    const cmd = ev.metaKey || ev.ctrlKey;
+    const cmd = ev.metaKey || ev.ctrlKey; const key = ev.key.toLowerCase();
+    if (cmd && key === ',') { ev.preventDefault(); openSettings(); return; }
+    if (cmd && !typing && (key === 'z' || key === 'y')) { ev.preventDefault(); if (key === 'y' || ev.shiftKey) redo(); else undo(); return; }
+    if (!working()) return;
     if (cmd && ev.key.toLowerCase() === 'f') { ev.preventDefault(); $('#search').focus(); $('#search').select(); return; }
     if (typing && !(ev.target.id === 'search' && ['ArrowDown', 'ArrowUp'].includes(ev.key))) return;
-    if (cmd && ev.key.toLowerCase() === 'z' && lastApproved) { ev.preventDefault(); unapprove(lastApproved); return; }
     if (cmd || ev.altKey) return;
-    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); step(ev.key === 'ArrowDown' ? 1 : -1); $('#list').focus({ preventScroll: true }); }
-    else if (ev.key === 'Enter' && !ev.repeat && !(ev.target.tagName === 'BUTTON' && ev.target.id !== 'btnApprove') && ev.target.tagName !== 'SUMMARY') {
+    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !ev.target.closest('#pages, .ibody')) { ev.preventDefault(); step(ev.key === 'ArrowDown' ? 1 : -1); }
+    else if (ev.key === 'Enter' && !ev.repeat && !(ev.target.tagName === 'BUTTON' && ev.target.id !== 'btnApprove' && !ev.target.matches('.row.on')) && ev.target.tagName !== 'SUMMARY') {
       ev.preventDefault();
       // Enter counts only when the person can see the form of this entry
       if (selected && shown.uid === selected.uid && performance.now() - shown.at > 350) approve();
@@ -1377,5 +1519,5 @@ window.addEventListener('DOMContentLoaded', () => {
 // for tests
 window.__tool = {
   get entries() { return entries; }, get settings() { return settings; }, set settings(v) { settings = v; entries.forEach(reset); startKey = ''; changed(); },
-  get idle() { return !running && !entries.some((e) => e.file && !e.result && setupReady()); }, get selected() { return selected; }, set date(d) { procDate = d; entries.forEach(reset); changed(); }, cat, select, get practice() { return !!practice; },
+  get idle() { return !running && !entries.some((e) => e.file && !e.result && setupReady()); }, get selected() { return selected; }, set date(d) { procDate = d; datePicked = true; entries.forEach(reset); changed(); }, cat, select, get practice() { return !!practice; },
 };

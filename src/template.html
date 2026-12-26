@@ -11,8 +11,8 @@
 body { height:100vh; overflow:hidden; display:flex; flex-direction:column; }
 
 /* toolbar */
-header { flex:none; display:flex; align-items:center; gap:8px; height:56px; padding:0 14px 0 20px; border-bottom:1px solid var(--line); position:relative; }
-.title { display:flex; flex-direction:column; justify-content:center; min-width:0; }
+header { flex:none; display:flex; align-items:center; gap:8px; height:56px; padding:0 14px 0 12px; border-bottom:1px solid var(--line); position:relative; }
+.title { display:flex; flex-direction:column; justify-content:center; min-width:0; margin-right:14px; white-space:nowrap; }
 .title h1 { font-size:15px; font-weight:700; line-height:1.25; }
 #status { font-size:12.5px; color:var(--muted); line-height:1.3; }
 #status:empty { display:none; }
@@ -22,7 +22,8 @@ header { flex:none; display:flex; align-items:center; gap:8px; height:56px; padd
 .ib.on { color:var(--link); }
 .search { position:relative; width:230px; }
 .search .i { position:absolute; left:9px; top:8px; width:16px; height:16px; color:var(--faint); }
-.search input { padding-left:31px; border-color:transparent; background:var(--fill); }
+.search input { padding-left:31px; border-color:transparent; background:var(--fill2); }
+.search input::placeholder { color:var(--muted); }
 #btnAdd { background:none; padding:0 11px; } #btnAdd:hover { background:var(--fill2); }
 #btnZip { margin-left:4px; }
 body:not(.work) .inwork { display:none; }
@@ -37,13 +38,13 @@ body.work #start, body:not(.work) #work { display:none; }
 .col h1 { font-size:30px; line-height:1.15; font-weight:700; letter-spacing:-.02em; margin-bottom:8px; }
 .lead { font-size:16px; line-height:1.45; color:var(--muted); text-wrap:balance; }
 .lead.sm { font-size:14px; margin-top:20px; }
-.wait { margin-top:14px; color:var(--ok); font-weight:500; }
+p.wait { margin-top:14px; color:var(--ok); font-weight:500; width:auto; height:auto; border:0; }
 .dz.huge { min-height:250px; margin-top:26px; border-radius:18px; }
 .dz.huge .i { width:42px; height:42px; }
 .dz.huge b { font-size:18px; }
 .col .acts { justify-content:center; margin-top:22px; }
 .grp { margin-top:32px; text-align:left; }
-.grp h3 { font-size:13px; font-weight:600; color:var(--muted); margin:0 4px 7px; }
+.grp :is(h2, h3) { font-size:13px; font-weight:600; color:var(--muted); margin:0 4px 7px; }
 .cert { display:flex; flex-direction:column; gap:10px; margin-top:24px; text-align:left; }
 .cert input[type=password], .cert .pick { min-height:42px; border-radius:10px; font-size:15px; }
 .cert .pick { justify-content:flex-start; border:1px solid var(--line2); background:var(--field); color:var(--muted); font-weight:400; padding:0 12px; gap:9px; overflow:hidden; }
@@ -55,19 +56,18 @@ body.work #start, body:not(.work) #work { display:none; }
 
 /* three panes */
 #work { flex:1; min-height:0; display:grid; grid-template-columns:clamp(236px, 21vw, 300px) minmax(0,1fr); }
-.side { display:flex; flex-direction:column; min-height:0; background:var(--side); border-right:1px solid var(--line); }
-#list { flex:1; overflow:auto; padding:8px 8px 16px; }
-#list:focus-visible { outline:none; }
+.side { overflow:auto; min-height:0; padding:8px 8px 16px; background:var(--side); border-right:1px solid var(--line); }
+body.noside #work { grid-template-columns:minmax(0,1fr); } body.noside .side { display:none; }
 .ghead { width:100%; min-height:28px; margin-top:12px; padding:0 8px; background:none; font-size:12.5px; font-weight:600; color:var(--muted); gap:6px; }
 .ghead:first-child { margin-top:0; }
 .ghead:hover { background:none; color:var(--ink); }
 .ghead > span:first-child { flex:1; text-align:left; }
 .ghead .cnt { font-weight:500; }
 .ghead .i { width:14px; height:14px; transition:transform .15s; } .ghead.shut .i { transform:rotate(-90deg); }
-.row { display:flex; align-items:center; gap:10px; min-height:50px; padding:6px 10px; border-radius:9px; cursor:default; user-select:none; }
+.row { display:flex; width:100%; justify-content:flex-start; text-align:left; font-weight:400; background:none; gap:10px; min-height:50px; padding:6px 10px; border-radius:9px; cursor:default; }
 .row:hover { background:var(--fill); }
-.row.on { background:var(--sel); }
-#list:focus-visible .row.on { box-shadow:inset 0 0 0 2px var(--ring); }
+.row.on, .row.on:hover { background:var(--sel); }
+.row:focus-visible, .ghead:focus-visible { outline-offset:-3px; }
 .row.target { box-shadow:inset 0 0 0 2px var(--accent); }
 .rt { min-width:0; flex:1; }
 .nm, .sb { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -78,13 +78,14 @@ body.work #start, body:not(.work) #work { display:none; }
 .mk { width:18px; height:18px; margin:0; border-radius:50%; display:grid; place-items:center; color:#fff; background:var(--faint); }
 .mk .i { width:12px; height:12px; stroke-width:2.8; }
 .row .spin { margin:0 3px; }
+.wait { flex:none; width:12px; height:12px; margin:0 3px; border:1.5px solid var(--faint); border-radius:50%; }
 .k-approved .mk { background:var(--ok-f); } .k-rejected .mk { background:var(--bad-f); } .k-staff .mk, .k-loose .mk { background:var(--warn-f); }
 .k-missing .mk { background:none; border:1.5px dashed var(--faint); color:var(--muted); } .k-missing .mk .i { width:10px; height:10px; }
 .none { padding:20px 12px; color:var(--muted); text-align:center; }
-#btnSigner { justify-content:flex-start; text-align:left; border-top:1px solid var(--line); border-radius:0; background:none; min-height:54px; padding:6px 14px; font-weight:400; }
-#btnSigner:hover, #btnSigner.open { background:var(--fill); }
-#btnSigner:focus-visible { outline-offset:-3px; }
-#btnSigner > .i { color:var(--muted); }
+#btnSigner { justify-content:flex-start; text-align:left; background:none; min-height:42px; max-width:270px; padding:3px 8px 3px 12px; gap:8px; font-weight:400; }
+#btnSigner:hover, #btnSigner.open { background:var(--fill2); }
+#btnSigner .nm { font-size:13.5px; line-height:1.3; font-weight:500; } #btnSigner .sb { line-height:1.3; }
+#btnSigner > .i { width:16px; height:16px; color:var(--muted); }
 
 #main { display:grid; grid-template-columns:minmax(0,1fr) auto; min-height:0; }
 #doc { display:flex; flex-direction:column; min-width:0; min-height:0; }
@@ -98,6 +99,7 @@ body.work #start, body:not(.work) #work { display:none; }
 .seg button.on { background:var(--pop); box-shadow:0 1px 3px rgba(0,0,0,.16); font-weight:600; }
 @media (prefers-color-scheme: dark) { .seg button.on { background:#636368; } }
 #pages { flex:1; overflow:auto; background:var(--desk); }
+#pages:focus-visible { outline-offset:-3px; }
 #doc.plain #pages, #doc.msg #pages { background:var(--bg); }
 .stack { display:flex; flex-direction:column; align-items:center; gap:16px; padding:24px; width:max-content; min-width:100%; }
 .sheet, .sheetimg { background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.18); }
@@ -122,7 +124,7 @@ body.work #start, body:not(.work) #work { display:none; }
 .thumb img { display:block; width:100%; }
 .rowbtn.solo { border:1px dashed var(--line2); border-radius:10px; }
 .ifoot { flex:none; padding:14px 18px 16px; border-top:1px solid var(--line); display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-.ifoot .big { grid-column:1 / -1; min-height:42px; } .ifoot.one { grid-template-columns:1fr; } .ibody .rows { margin-top:14px; }
+.ifoot button { min-height:36px; } .ifoot .big { grid-column:1 / -1; font-size:14px; border-radius:8px; } .ifoot.one { grid-template-columns:1fr; } .ibody .rows { margin-top:14px; }
 .ifoot button { padding:0 8px; }
 
 /* messages in the document pane */
@@ -133,6 +135,7 @@ body.work #start, body:not(.work) #work { display:none; }
 .ask div.center { display:flex; gap:18px; justify-content:center; }
 .sumrows { width:min(320px, 100%); margin:16px 0 8px; text-align:left; }
 .sumrows b { min-width:22px; text-align:right; font-weight:600; } .sumrows span { flex:1; }
+.pbar { width:min(320px, 100%); height:6px; border-radius:99px; background:var(--fill2); overflow:hidden; margin:8px 0; } .pbar i { display:block; height:100%; border-radius:99px; background:var(--accent); transition:width .25s; }
 .bigcheck { width:58px; height:58px; border-radius:50%; background:var(--ok-f); color:#fff; display:grid; place-items:center; margin-bottom:8px; }
 .bigcheck .i { width:32px; height:32px; stroke-width:2.4; }
 .acts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
@@ -141,12 +144,13 @@ body.work #start, body:not(.work) #work { display:none; }
 .menu, .pop { position:fixed; z-index:60; background:var(--pop); border-radius:12px; box-shadow:var(--shadow); animation:pop .12s ease-out; }
 @keyframes pop { from { opacity:0; transform:scale(.98); } }
 .menu { padding:5px; min-width:230px; display:flex; flex-direction:column; }
-.menu button { justify-content:flex-start; min-height:32px; padding:0 10px; border-radius:7px; background:none; font-weight:400; gap:10px; }
-.menu button .i { width:16px; height:16px; color:var(--muted); } .menu button.danger .i { color:inherit; }
-.menu button:hover, .menu button:focus-visible { background:var(--accent); color:#fff; outline:none; } .menu button:is(:hover, :focus-visible) .i { color:#fff; }
+.menu button { justify-content:flex-start; min-height:30px; padding:0 10px; border-radius:7px; background:none; font-weight:400; gap:8px; }
+.menu button > span:not(.tick) { flex:1; text-align:left; overflow:hidden; text-overflow:ellipsis; max-width:300px; } .menu kbd { margin-left:22px; color:var(--muted); opacity:1; } .tick { width:16px; } .tick .i { width:15px; height:15px; display:block; }
+.menu button:disabled { opacity:1; color:var(--faint); background:none; } .menu button:disabled kbd { color:inherit; }
+.menu button:not(:disabled):is(:hover, :focus-visible) { background:var(--accent); color:#fff; outline:none; } .menu button:not(:disabled):is(:hover, :focus-visible) kbd { color:#fff; }
 .menu hr { border:0; border-top:1px solid var(--line); margin:5px 10px; }
 .pop { width:320px; padding:16px; } .pop h3 { font-size:13px; font-weight:600; color:var(--muted); margin:0 2px 7px; }
-.pop .line { padding:8px 2px; } .pop .line input { width:auto; } .pop .rows { margin-bottom:8px; }
+.pop .line { padding:8px 2px; } .pop .line { white-space:nowrap; } .pop .line input { width:auto; } .pop .rows { margin-bottom:8px; }
 
 /* sheets */
 dialog { border:0; padding:0; color:var(--ink); background:var(--side); border-radius:16px; box-shadow:var(--shadow); max-width:96vw; animation:pop .16s ease-out; }
@@ -178,17 +182,35 @@ dialog::backdrop { background:rgba(0,0,0,.32); }
 body.dragging > .over { display:grid; }
 body.dragging.work > .over { inset:auto 10px 10px 10px; height:64px; background:var(--accent); color:#fff; font-size:16px; }
 
-@media (max-width: 1080px) { #work { grid-template-columns:220px minmax(0,1fr); } #insp { width:270px; } .search { width:170px; } }
-@media (max-width: 860px) { #main { grid-template-columns:1fr; grid-template-rows:minmax(0,1fr) auto; } #insp { width:auto; max-height:44vh; border-left:0; border-top:1px solid var(--line); } .title h1 { display:none; } }
+@media (max-width: 1180px) { .search { width:160px; } #btnSigner { max-width:200px; } }
+@media (max-width: 1080px) { #work { grid-template-columns:220px minmax(0,1fr); } #insp { width:270px; } }
+/* narrow window or large zoom: one scrolling column, the list lies above it */
+@media (max-width: 860px) {
+  header { gap:4px; padding-right:10px; }
+  .title { margin-right:4px; } .title h1 { font-size:14px; }
+  .search { width:auto; flex:0 1 130px; min-width:64px; }
+  #btnSigner { max-width:120px; padding:3px 6px; } #btnSigner .sb { display:none; }
+  #btnAdd span { display:none; }
+  #work, body.noside #work { display:block; overflow:auto; }
+  #main, #doc { display:block; }
+  .side { position:fixed; z-index:40; top:56px; bottom:0; left:0; width:min(300px, 84vw); box-shadow:var(--shadow); }
+  #docbar { flex-wrap:wrap; } .dt { flex:1 0 100%; }
+  #pages { overflow:auto; } .ask { padding-top:32px; }
+  #insp { width:auto; border-left:0; border-top:1px solid var(--line); display:block; } .ibody { overflow:visible; }
+  .ifoot { position:sticky; bottom:0; background:var(--bg); display:flex; padding:10px 14px; } .ifoot > * { flex:1; } .ifoot .big { flex:1.4; }
+  .set { grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); } .setnav { flex-direction:row; border-right:0; border-bottom:1px solid var(--line); }
+  .dlg .line { flex-wrap:wrap; }
+}
 </style>
 </head>
 <body>
 <header>
-  <div class="title"><h1>Confirmation Tool</h1><span id="status" role="status" aria-live="polite"></span></div>
+  <button class="ib inwork" id="btnSide" title="Hide list" aria-label="List of entries" aria-controls="list"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M9.5 5v14"/></svg></button>
+  <div class="title inwork"><h1>Confirmations</h1><span id="status" role="status" aria-live="polite"></span></div>
+  <button class="inwork" id="btnSigner" aria-haspopup="dialog" title="Signer, date and certificate"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 17.5c3-7 5.5-10.5 7.2-9.5 2.3 1.4-3.4 9.3-1.5 9.8 1.6.4 2.800-4.3 4.3-4 1.2.2.3 2.700 1.6 2.9 1.2.2 1.700-1.2 5.4-1.2"/></svg><span class="rt"><span class="nm" id="signerName"></span><span class="sb" id="signerSub"></span></span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4-4 4 4M8 14l4 4 4-4"/></svg></button>
   <span class="grow"></span>
   <div class="search inwork"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></svg><input type="search" id="search" placeholder="Search" aria-label="Search name, university or file"></div>
-  <button class="inwork" id="btnAdd" title="Add the export, PDFs or screenshots"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add files</button>
-  <button class="ib" id="btnSettings" title="Settings" aria-label="Settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+  <button class="inwork" id="btnAdd" title="Add the export, PDFs or exam lists"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add files…</span></button>
   <button class="ib" id="btnMenu" title="More" aria-label="More" aria-haspopup="menu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/></svg></button>
   <button class="inwork" id="btnZip"><span>Save PDFs</span></button>
   <i id="pbar"></i>
@@ -196,16 +218,13 @@ body.dragging.work > .over { inset:auto 10px 10px 10px; height:64px; background:
 <div id="practice" hidden><span>Practice with sample data. Nothing here is real.</span><button id="btnEndPractice">End practice</button></div>
 <main id="start"></main>
 <div id="work">
-  <nav class="side" aria-label="Entries">
-    <div id="list" role="listbox" tabindex="0" aria-label="Entries"></div>
-    <button id="btnSigner" aria-haspopup="dialog" title="Signer, date and certificate"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 17.5c3-7 5.500-10.500 7.200-9.500 2.300 1.400-3.400 9.300-1.500 9.800 1.600.4 2.800-4.300 4.300-4 1.200.2.300 2.700 1.600 2.900 1.200.2 1.700-1.200 5.400-1.200"/></svg><span class="rt"><span class="nm" id="signerName"></span><span class="sb" id="signerSub"></span></span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4-4 4 4M8 14l4 4 4-4"/></svg></button>
-  </nav>
-  <div id="main">
-    <section id="doc" aria-label="Document"><div id="docbar"></div><div id="pages"></div></section>
+  <nav class="side" id="list" aria-label="Entries"></nav>
+  <main id="main">
+    <section id="doc" aria-label="Document"><div id="docbar"></div><div id="pages" tabindex="0" role="region" aria-label="Form"></div></section>
     <aside id="insp" aria-label="Check" hidden></aside>
-  </div>
+  </main>
 </div>
-<input type="file" id="inAll" class="vh" tabindex="-1" aria-hidden="true" multiple accept=".csv,.txt,.json,.p12,.pfx,application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg,.gif">
+<input type="file" id="inAll" hidden multiple accept=".csv,.txt,.json,.p12,.pfx,application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg,.gif">
 <div class="over">Drop the files to add them</div>
 <script>window.__PDFJS_WORKER_B64 = "/*WORKER*/"; window.__OCR_WORKER_B64 = "/*OCRWORKER*/"; window.__OCR_CORE_B64 = "/*OCRCORE*/"; window.__OCR_ENG_B64 = "/*OCRENG*/"; window.__FONT_B64 = "/*FONT*/"; window.__PRACTICE_B64 = "/*PRACTICE*/";</script>
 <script type="module">/*BUNDLE*/</script>
