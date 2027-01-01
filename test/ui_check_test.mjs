@@ -37,7 +37,7 @@ await check('C_word_both_single.pdf', 'departure', ['look good']);
 await check('F_word_empty.pdf', 'arrival', ['Not ready', 'no anchors']);
 await check('I_word_checkboxes.pdf', 'arrival', ['look good']);
 await check('A_word_arrival.pdf', 'arrival', ['look good']);
-await check('B_word_both_split.out.pdf', 'both', ['look good'], 'check_phase2', 'test/out');
+await check('B_word_both_split.out.pdf', 'both', ['look good', 'do not need a new code'], 'check_phase2', 'test/out');
 // exam list screenshot
 async function shotCheck(file, family, want) {
   await page.fill('#famName', family);
@@ -51,10 +51,12 @@ async function shotCheck(file, family, want) {
 }
 await shotCheck('test/fixtures/Rossi_Giulia_exams.png', 'Rossi', ['is fine', 'Readable', 'is visible', 'Possible retake: 02.10.2026', '05.08.2026']);
 await page.screenshot({ path: 'test/shots/check_shot.png', fullPage: true });
+fs.copyFileSync('test/fixtures/Rossi_Giulia_exams.png', 'test/out/Screenshot 2026.png');
 await shotCheck('test/out/Screenshot 2026.png', 'Bianchi', ['Rename the file', 'was not found on the screenshot']);
 // PDF with a wrong file name: no code
 fs.copyFileSync('test/fixtures/A_word_arrival.pdf', 'test/out/scan.pdf');
 await check('scan.pdf', 'arrival', ['Rename your file'], null, 'test/out');
+await check('A_word_arrival.out.pdf', 'arrival', ['already signed and complete'], null, 'test/out');
 console.log('errors', errors);
 await browser.close();
 process.exit(fail || errors.length ? 1 : 0);

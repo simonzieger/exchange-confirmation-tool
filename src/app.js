@@ -170,9 +170,13 @@ function download(name, bytes, type = 'application/octet-stream') {
 // CSV
 // ---------------------------------------------------------------------------
 function parseCSV(text) {
-  text = text.replace(/^﻿/, '');
-  const first = text.split(/\r?\n/)[0] || '';
-  const delim = [',', ';', '\t'].map((d) => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  text = text.replace(/^\ufeff/, '');
+  const sep = text.match(/^"?sep=(.)"?\r?\n/i); // hint line for Excel
+  if (sep) text = text.slice(sep[0].length);
+  // the separator of the first record; the ones inside quotes do not count
+  const counts = { ',': 0, ';': 0, '\t': 0, '|': 0 }; let inQ = false;
+  for (const c of text) { if (c === '"') inQ = !inQ; else if (!inQ && (c === '\n' || c === '\r')) break; else if (!inQ && c in counts) counts[c]++; }
+  const delim = sep ? sep[1] : Object.entries(counts).sort((x, y) => y[1] - x[1])[0][0];
   const rows = []; let row = []; let cell = ''; let q = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
@@ -180,7 +184,7 @@ function parseCSV(text) {
       if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
       else if (c === '"') q = false;
       else cell += c;
-    } else if (c === '"') q = true;
+    } else if (c === '"' && !cell.trim()) { q = true; cell = ''; } // a quote in the middle of a value is a normal character
     else if (c === delim) { row.push(cell); cell = ''; }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++;
@@ -217,10 +221,13 @@ function rowToRecord(row) {
     const idx = csv.mapping[field];
     r[field] = idx === undefined || idx === '' ? '' : (row[idx] || '').trim();
   }
-  for (const f of DATE_FIELDS) r[f] = parseDate(r[f]);
+  const bad = {};
+  for (const f of DATE_FIELDS) { const raw = r[f]; r[f] = parseDate(raw, csv.monthFirst); if (raw && !r[f]) bad[f] = raw; }
+  if (Object.keys(bad).length) r.unreadable = bad; // for the team: this is no mistake of the student
   r.requestType = normalizeRequestType(r.requestType) || csv.defaultType || '';
   // short IDs of select fields (web form export) -> readable labels
   for (const [f, map] of Object.entries(SELECT_LABELS)) if (map[String(r[f]).toLowerCase()]) r[f] = map[String(r[f]).toLowerCase()];
+  if (/^academic year/i.test(r.semester)) r.semester = SELECT_LABELS.semester.year;
   if (/^\d{4}$/.test(r.acadYear)) r.acadYear = `${r.acadYear}/${String((Number(r.acadYear) + 1) % 100).padStart(2, '0')}`;
   return r;
 }
@@ -228,18 +235,25 @@ function rowToRecord(row) {
 // Department filter: with a department in the settings, each team sees only its own entries
 let otherDept = 0;
 const deptOf = (r) => { const t = String(r.department || '').trim().toLowerCase(); for (const [k, l] of Object.entries(DEPARTMENTS)) if (t === k || t === l.toLowerCase()) return k; return t; };
-let finished = 0;
+let parked = []; // entries of the export without work for the team: signed, or sent back and not corrected yet
+const isWaiting = (r) => String(r.status || '').trim().toLowerCase() === 'rejected';
+/** Is the export written with the month first (10/31/2026)? Only if a day shows it and no other date speaks against it. */
+function monthFirst(rows, map) {
+  const d = rows.flatMap((row) => DATE_FIELDS.map((f) => /^(\d{1,2})\/(\d{1,2})\/\d{4}/.exec((row[map[f]] || '').trim()))).filter(Boolean);
+  return d.some((m) => +m[2] > 12) && !d.some((m) => +m[1] > 12);
+}
 /** Nothing to do for the team: signed, or the arrival part is signed and the student has not sent the departure yet */
 const isFinished = (r) => { const t = String(r.status || '').trim().toLowerCase(); return t === 'signed' || (/^(arrivaldone|arrival part signed)$/.test(t) && !r.departure); };
 function buildEntriesFromCSV() {
+  csv.monthFirst = monthFirst(csv.rows, csv.mapping);
   const byHand = entries.filter((e) => e.manual);
   const fromCsv = entries.filter((e) => !e.manual);
   const keepFiles = fromCsv.filter((e) => e.file).map((e) => e.file);
   const all = csv.rows.map((row) => ({ uid: uidCounter++, record: rowToRecord(row), file: null, result: null, checked: false }));
   const mine = settings.department ? all.filter((e) => !e.record.department || deptOf(e.record) === settings.department) : all;
   otherDept = all.length - mine.length;
-  const open = mine.filter((e) => !isFinished(e.record));
-  finished = mine.length - open.length;
+  parked = mine.filter((e) => isFinished(e.record) || isWaiting(e.record));
+  const open = mine.filter((e) => !parked.includes(e));
   looseProofs = looseProofs.concat(fromCsv.filter((e) => e.proof).map((e) => e.proof));
   entries = open.concat(byHand);
   looseFiles = looseFiles.concat(keepFiles);
@@ -299,7 +313,7 @@ async function fromZip(zip) {
 async function addPdfFiles(fileList) {
   for (const f of fileList) {
     const isImg = PROOF_RE.test(f.name);
-    if (!/\.pdf$/i.test(f.name) && !isImg) { toast(`${f.name}: only PDF, PNG or JPG files`); continue; }
+    if (!/\.pdf$/i.test(f.name) && !isImg) { toast(/\.xls[xmb]?$/i.test(f.name) ? `${f.name} is an Excel file. Please export the entries as CSV.` : /\.docx?$/i.test(f.name) ? `${f.name} is a Word file. The student must save it as PDF.` : `${f.name}: only PDF, PNG or JPG files`, null, 7000); continue; }
     (isImg ? looseProofs : looseFiles).push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()), type: isImg ? 'image' : 'pdf' });
   }
   autoAssign();
@@ -323,7 +337,7 @@ async function processEntry(e) {
     res = await processDocument(e.file.bytes, e.record, settings, { pdfjsLib, fontkit, fontBytes: FONT_BYTES, measure, today: today(), signer, signTime: new Date(), fileName: e.file.name });
   } catch (err) {
     console.error(err);
-    res = { status: 'error', reasons: [], warnings: [], staffErrors: ['Unexpected error: ' + err.message], marks: [] };
+    res = { status: 'error', reasons: [], warnings: [], staffErrors: [`The tool cannot work with this PDF, probably the file is damaged. Send the entry back and ask for a new PDF, or fill in the form by hand. (Technical reason: ${err.message})`], marks: [] };
   }
   if (stale()) return;
   const check = await runAutoCheck(e, res);
@@ -334,7 +348,7 @@ async function processEntry(e) {
 
 // Undo and redo for everything a person does to the entries. A snapshot holds references only, so it is small.
 const history = []; const future = [];
-const snap = () => ({ csv, looseFiles: [...looseFiles], looseProofs: [...looseProofs], otherDept, finished, unsaved, savedAs, selected, list: entries.map((e) => [e, { ...e, record: { ...e.record } }]) });
+const snap = () => ({ csv, looseFiles: [...looseFiles], looseProofs: [...looseProofs], otherDept, parked: [...parked], unsaved, savedAs, selected, list: entries.map((e) => [e, { ...e, record: { ...e.record } }]) });
 function remember(label) { history.push({ label, state: snap() }); if (history.length > 200) history.shift(); future.length = 0; }
 function forgetHistory() { history.length = 0; future.length = 0; }
 function restore(s) {
@@ -347,7 +361,7 @@ function restore(s) {
     if (pending) e.result = null;
     return e;
   });
-  ({ csv, looseFiles, looseProofs, otherDept, finished, unsaved, savedAs, selected } = s);
+  ({ csv, looseFiles, looseProofs, otherDept, parked, unsaved, savedAs, selected } = s); parked = [...parked];
   looseFiles = [...looseFiles]; looseProofs = [...looseProofs];
   view = 'auto'; startKey = '';
   changed(); reveal();
@@ -415,13 +429,14 @@ const READY = ['ok', 'warning'];
 function exportZip() {
   const onlyChecked = !includeUnreviewed;
   const files = {};
+  const names = new Map(); // entry -> file name in the ZIP
   let n = 0;
+  const free = (name, ext) => { let out = name; for (let i = 2; files[out]; i++) out = `${name.slice(0, -ext.length)}_${i}${ext}`; return out; };
   for (const e of entries) {
     if (!e.result || !READY.includes(e.result.status) || !e.result.output) continue;
     if (onlyChecked && !e.checked) continue;
-    let name = outputName(e.record, e.result.phase);
-    while (files[name]) name = name.replace(/\.pdf$/, '_2.pdf');
-    files[name] = e.result.output; n++;
+    const name = free(outputName(e.record, e.result.phase), '.pdf');
+    files[name] = e.result.output; names.set(e, name); n++;
   }
   if (!n && !(settings.emlDrafts && entries.some((e) => cat(e) === 'rejected'))) { toast('Nothing to save yet. Approve a form first.'); return; }
   if (settings.emlDrafts) {
@@ -429,25 +444,25 @@ function exportZip() {
       if (!e.result || !e.record.email) continue;
       const ready = READY.includes(e.result.status) && e.result.output && (!onlyChecked || e.checked);
       if (!ready && e.result.status !== 'rejected') continue;
-      let name = 'email-drafts/' + emlName(e);
-      while (files[name]) name = name.replace(/\.eml$/, '_2.eml');
+      const name = free('email-drafts/' + emlName(e), '.eml');
       files[name] = strToU8(emlDraft(e));
     }
   }
-  files['results.csv'] = strToU8(resultsCSV());
+  files['results.csv'] = strToU8(resultsCSV(names));
   savedAs = `${practice ? 'practice_' : ''}confirmations_${today()}.zip`;
   download(savedAs, zipSync(files, { level: 6 }), 'application/zip');
   unsaved = false;
   if (entries.some((e) => cat(e) === 'review')) toast(`Saved ${n} PDF${n === 1 ? '' : 's'} as ${savedAs}`); else selected = null;
   render();
 }
-function resultsCSV() {
-  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+function resultsCSV(names = new Map()) {
+  // Excel would run a value that starts with = + - or @ as a formula
+  const esc = (v) => `"${String(v ?? '').replace(/^(?=[=+\-@\t\r])/, "'").replace(/"/g, '""')}"`;
   const lines = [['Entry ID', 'Family name', 'First name', 'Request type', 'Input file', 'Status', 'Phase', 'Approved', 'Output file', 'Reasons (for the student)', 'Warnings / staff notes'].map(esc).join(';')];
   for (const e of entries) {
     const r = e.result || {};
     lines.push([e.record.id, e.record.lastName, e.record.firstName, e.record.requestType, e.file?.name, r.status || 'not processed', r.phase,
-      e.checked ? (e.autoChecked ? 'automatically' : 'yes') : 'no', r.output ? outputName(e.record, r.phase) : '', (r.reasons || []).join(' | '), [...(r.staffErrors || []), ...(r.warnings || [])].join(' | ')].map(esc).join(';'));
+      e.checked ? (e.autoChecked ? 'automatically' : 'yes') : 'no', r.output ? names.get(e) || outputName(e.record, r.phase) : '', (r.reasons || []).join(' | '), [...(r.staffErrors || []), ...(r.warnings || [])].join(' | ')].map(esc).join(';'));
   }
   return '﻿' + lines.join('\r\n');
 }
@@ -462,7 +477,7 @@ function rejectionMail(e) {
 function approvalMail(e) {
   const r = e.result; const first = e.record.firstName || 'student';
   const what = r.phase === 'arrival-done'
-    ? 'please find attached your form with the signed arrival part.\n\nAfter your last academic activity, please edit your entry on the web form page: enter your departure date, add the screenshot of your exam list and upload exactly this PDF again, without changes. We then sign the departure part.'
+    ? 'please find attached your form with the signed arrival part.\n\nAfter your last academic activity, please edit your entry on the web form page: enter your departure date, add the screenshot of your exam list and upload exactly this PDF again, without changes. You do not need a new self-check code: leave it as it is. We then sign the departure part.'
     : 'please find attached your signed confirmation.';
   return `Dear ${first},\n\n${what}\n\nKind regards\n${settings.mailSignature || ''}`;
 }
@@ -479,7 +494,7 @@ function emlDraft(e) {
   const body = ready ? approvalMail(e) : rejectionMail(e);
   const bd = `----=_conf_${Date.now().toString(36)}_${e.uid}`;
   const parts = [
-    `To: ${rec.email || ''}`, `Subject: ${mimeWord(subject)}`, 'X-Unsent: 1', 'MIME-Version: 1.0',
+    `To: ${String(rec.email || '').replace(/[\r\n]+/g, ' ').trim()}`, `Subject: ${mimeWord(subject)}`, 'X-Unsent: 1', 'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${bd}"`, '', `--${bd}`,
     'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap76(b64(new TextEncoder().encode(body.replace(/\n/g, '\r\n')))),
   ];
@@ -559,7 +574,7 @@ const notesOf = (e) => (e.result ? [...new Set([...(e.result.staffErrors || []),
 // ---------------------------------------------------------------------------
 // Rendering
 // ---------------------------------------------------------------------------
-const working = () => (entries.length || looseFiles.length || looseProofs.length) && setupReady();
+const working = () => (entries.length || looseFiles.length || looseProofs.length || parked.length) && setupReady();
 function render() {
   const w = !!working();
   document.body.classList.toggle('work', w);
@@ -666,11 +681,20 @@ function renderList() {
   if (tab) tab.tabIndex = 0;
   if (!kids.length) kids.push(h('div', { class: 'none' }, query ? `Nothing found for “${query}”.` : 'No entries.'));
   if (otherDept && !query) kids.push(h('div', { class: 'none small' }, `${plural(otherDept, 'entry', 'entries')} of other departments hidden.`));
-  if (finished && !query) kids.push(h('div', { class: 'none small' }, `${plural(finished, 'entry', 'entries')} already signed, not shown.`));
+  const waiting = parked.filter((e) => isWaiting(e.record)); const signed = parked.filter((e) => !isWaiting(e.record));
+  const line = (list, text) => { if (list.length && !query) kids.push(h('div', { class: 'none small' }, `${plural(list.length, 'entry', 'entries')} ${text} `, h('button', { class: 'link', onclick: () => unpark(list) }, 'Show'))); };
+  line(signed, 'already signed, not shown.');
+  line(waiting, 'sent back earlier, no correction yet, not shown.');
   for (const key of [...rowCache.keys()]) if (!used.has(key)) rowCache.delete(key);
   // move only what changed
   kids.forEach((el, i) => { if (box.childNodes[i] !== el) box.insertBefore(el, box.childNodes[i] || null); });
   while (box.childNodes.length > kids.length) box.lastChild.remove();
+}
+/** Take entries into the list although the web form says that there is nothing to do. */
+function unpark(list) {
+  remember(`Show ${plural(list.length, 'entry', 'entries')}`);
+  parked = parked.filter((e) => !list.includes(e)); entries.push(...list);
+  autoAssign(); changed();
 }
 function reveal(focus = false) {
   const el = $('#list .row.on'); const at = document.activeElement;
@@ -727,10 +751,11 @@ function sendBack(e) {
     h('button', { class: 'primary', onclick: () => {
       const reasons = box.value.split('\n').map((x) => x.trim().replace(/^[-•]\s*/, '')).filter(Boolean);
       if (!reasons.length) { msg.textContent = 'Write at least one reason.'; box.focus(); return; }
-      const list = itemsOf('review'); const i = list.indexOf(e);
+      const list = itemsOf(cat(e)); const i = list.indexOf(e);
       remember(`Send back ${nameOf(e)}`);
       e.before = e.result; e.rev++; e.checked = false;
-      e.result = { ...e.result, status: 'rejected', reasons, warnings: [], output: null };
+      e.result = { ...e.result, status: 'rejected', reasons, warnings: [], staffErrors: [], output: null };
+      if (settings.emlDrafts) unsaved = true;
       dlg.close();
       select(list[i + 1] || list[i - 1] || e);
       toast(`${nameOf(e)} goes back to the student`, ['Undo', undo]);
@@ -856,7 +881,7 @@ function renderInspector(e, k, v) {
   }
   if (k === 'staff') {
     body.append(verdict('warn', res.status === 'manual' ? 'Please fill in this form by hand' : 'The tool cannot finish this form', list(notes)));
-    foot.append(h('button', { class: 'big', onclick: () => download(e.file.name, e.file.bytes, 'application/pdf') }, icon('download'), 'Save the original PDF'), h('button', { onclick: () => { reset(e); changed(); } }, 'Fill in again'), edit());
+    foot.append(h('button', { class: 'big', onclick: () => download(e.file.name, e.file.bytes, 'application/pdf') }, icon('download'), 'Save the original PDF'), h('button', { onclick: () => { reset(e); changed(); } }, 'Fill in again'), h('button', { onclick: () => sendBack(e) }, 'Send back…'), edit());
   }
 
   if (needsProof(e) && k !== 'busy') {
@@ -905,9 +930,9 @@ function overview() {
   const allDone = !review && (n || back);
   return h('div', { class: 'ask center' },
     allDone ? h('span', { class: 'bigcheck' }, icon('check')) : null,
-    h('h2', {}, savedAs && !unsaved && allDone ? 'Saved' : allDone ? 'All reviewed' : review ? `${plural(review, 'form')} to review` : 'Nothing to review yet'),
+    h('h2', {}, savedAs && !unsaved && allDone ? 'Saved' : allDone ? 'All reviewed' : review ? `${plural(review, 'form')} to review` : entries.length ? 'Nothing to review yet' : 'No open entries'),
     h('p', { class: 'muted' }, savedAs && !unsaved && allDone ? `The file is ${savedAs} in your downloads. ${settings.emlDrafts ? 'Unpack it, open the drafts in the folder email-drafts, check and send them. Then set the status in the web form.' : 'Next, add each PDF to its entry in the web form.'}`
-      : allDone ? 'Save the finished PDFs now. The results list is included.' : review ? 'Choose a form on the left.' : 'Drop the missing PDFs anywhere on this page.'),
+      : allDone ? 'Save the finished PDFs now. The results list is included.' : review ? 'Choose a form on the left.' : entries.length ? 'Drop the missing PDFs anywhere on this page.' : looseFiles.length ? 'Drop the export of the web form (CSV) anywhere on this page.' : 'Everything in this export is already done, or the student has not corrected it yet.'),
     h('div', { class: 'rows sumrows' }, lines.map(([k, l]) => h('button', { class: 'rowbtn', onclick: () => { closed.delete(k); select(itemsOf(k)[0]); } }, h('b', {}, String(count(k))), h('span', {}, l), icon('right')))),
     h('div', { class: 'acts' },
       allDone && n ? h('button', { class: `big${savedAs && !unsaved ? '' : ' primary'}`, onclick: exportZip }, savedAs && !unsaved ? 'Save again' : `Save ${plural(n, 'PDF')}`) : null,
@@ -1085,9 +1110,9 @@ async function startPractice() {
   if (practice) return;
   const data = JSON.parse(new TextDecoder().decode(b64ToBytes(window.__PRACTICE_B64)));
   forgetHistory();
-  practice = { settings, signer, procDate, csv, entries, looseFiles, looseProofs, otherDept, finished, unsaved, savedAs };
+  practice = { settings, signer, procDate, csv, entries, looseFiles, looseProofs, otherDept, parked, unsaved, savedAs };
   settings = { ...DEFAULT_SETTINGS, ...data.config.settings };
-  signer = null; procDate = data.config.date; entries = []; looseFiles = []; looseProofs = []; otherDept = 0; finished = 0; unsaved = false; savedAs = ''; selected = null; query = ''; $('#search').value = '';
+  signer = null; procDate = data.config.date; entries = []; looseFiles = []; looseProofs = []; otherDept = 0; parked = []; unsaved = false; savedAs = ''; selected = null; query = ''; $('#search').value = '';
   csv = { headers: [], rows: [], mapping: {}, defaultType: '' };
   await handleFiles(Object.entries(data.files).map(([n, b]) => new File([b64ToBytes(b)], n)));
   forgetHistory();
@@ -1095,7 +1120,7 @@ async function startPractice() {
 function endPractice() {
   if (!practice) return;
   entries.forEach((e) => { e.rev++; });
-  ({ settings, signer, procDate, csv, entries, looseFiles, looseProofs, otherDept, finished, unsaved, savedAs } = practice);
+  ({ settings, signer, procDate, csv, entries, looseFiles, looseProofs, otherDept, parked, unsaved, savedAs } = practice);
   practice = null; selected = null; startKey = ''; forgetHistory();
   changed();
 }
@@ -1103,7 +1128,7 @@ function startOver() {
   if (practice) { endPractice(); return; }
   remember('Remove all entries');
   entries.forEach((e) => { e.rev++; });
-  entries = []; looseFiles = []; looseProofs = []; otherDept = 0; finished = 0; unsaved = false; savedAs = ''; selected = null;
+  entries = []; looseFiles = []; looseProofs = []; otherDept = 0; parked = []; unsaved = false; savedAs = ''; selected = null;
   csv = { headers: [], rows: [], mapping: {}, defaultType: '' };
   startKey = '';
   render();
@@ -1285,7 +1310,7 @@ function openEdit(e, isNew = false) {
         inp = h('select', {}, h('option', { value: '' }, 'Not given'), Object.entries(DEPARTMENTS).map(([k, l]) => h('option', { value: l, selected: cur === k }, l)),
           cur && !DEPARTMENTS[cur] ? h('option', { value: e.record.department, selected: true }, e.record.department) : null);
       } else if (DATE_FIELDS.includes(field)) {
-        inp = h('input', { type: 'date', value: e.record[field] || '' });
+        inp = h('input', { type: 'date', value: e.record[field] || '', title: e.record.unreadable && e.record.unreadable[field] ? `In the export: ${e.record.unreadable[field]}` : null });
       } else if (lists[field]) {
         const id = `dl-${field}`;
         inp = h('span', {}, h('input', { type: 'text', list: id, value: e.record[field] || '' }), h('datalist', { id }, lists[field].map((v) => h('option', { value: v }))));
@@ -1301,6 +1326,7 @@ function openEdit(e, isNew = false) {
   const save = () => {
     if (!isNew) remember(`Edit ${nameOf(e)}`);
     for (const [f] of FIELDS) if (inputs[f]) e.record[f] = inputs[f].value.trim();
+    if (e.record.unreadable) e.record.unreadable = Object.fromEntries(Object.entries(e.record.unreadable).filter(([f]) => !e.record[f]));
     reset(e);
     dlg.close(); changed();
   };
@@ -1465,8 +1491,10 @@ function openAnchors() {
 // Wiring
 // ---------------------------------------------------------------------------
 async function loadCsvFile(f) {
-  let text = await f.text();
-  if (text.includes('\ufffd')) text = new TextDecoder('windows-1252').decode(new Uint8Array(await f.arrayBuffer())); // not UTF-8
+  const raw = new Uint8Array(await f.arrayBuffer());
+  const utf16 = raw[0] === 0xff && raw[1] === 0xfe ? 'utf-16le' : raw[0] === 0xfe && raw[1] === 0xff ? 'utf-16be' : '';
+  let text = new TextDecoder(utf16 || 'utf-8').decode(raw);
+  if (!utf16 && text.includes('\ufffd')) text = new TextDecoder('windows-1252').decode(raw); // not UTF-8
   const p = parseCSV(text);
   csv = { headers: p.headers, rows: p.rows, mapping: guessMapping(p.headers), defaultType: csv.defaultType };
   buildEntriesFromCSV();
@@ -1496,6 +1524,27 @@ function layout() {
   const b = $('#btnSide'); b.setAttribute('aria-expanded', String(sideOpen)); b.title = sideOpen ? 'Hide list' : 'Show list';
   if (working()) renderDetail();
 }
+/** Files of a drop. A folder (for example an unpacked ZIP) gives all files in it. */
+async function droppedFiles(dt) {
+  const plain = [...(dt?.files || [])]; const items = [...(dt?.items || [])].filter((x) => x.kind === 'file');
+  // both are only valid during the event. Edge and Chrome read folders of a local page only with the first one, Firefox with the second
+  const handles = items.map((x) => (x.getAsFileSystemHandle ? x.getAsFileSystemHandle().catch(() => null) : null));
+  const roots = items.map((x) => (x.webkitGetAsEntry ? x.webkitGetAsEntry() : null));
+  if (!roots.some((x) => x && x.isDirectory)) return plain;
+  const out = []; const add = (f) => { if (f && !/^(\.|~\$|thumbs\.db|desktop\.ini)/i.test(f.name)) out.push(f); };
+  const byHandle = async (d) => { if (d.kind === 'file') add(await d.getFile()); else for await (const x of d.values()) await byHandle(x); };
+  const byEntry = async (en) => {
+    if (en.isFile) { add(await new Promise((ok) => { en.file(ok, () => ok(null)); })); return; }
+    const rd = en.createReader();
+    for (;;) { const part = await new Promise((ok) => { rd.readEntries(ok, () => ok([])); }); if (!part.length) break; for (const x of part) await byEntry(x); }
+  };
+  for (let i = 0; i < items.length; i++) {
+    const d = await handles[i];
+    try { if (d) await byHandle(d); else if (roots[i]) await byEntry(roots[i]); } catch (err) { console.warn(err); }
+  }
+  if (!out.length) toast('This folder cannot be read. Open it, select all files and drop them here.', null, 8000);
+  return out;
+}
 function endDrag() { depth = 0; document.body.classList.remove('dragging'); }
 let depth = 0;
 
@@ -1514,11 +1563,11 @@ window.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('dragenter', (ev) => { if ([...(ev.dataTransfer?.types || [])].includes('Files')) { depth++; document.body.classList.add('dragging'); } });
   window.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) endDrag(); });
   window.addEventListener('dragover', (ev) => { if (!dragItem) ev.preventDefault(); });
-  window.addEventListener('drop', (ev) => {
+  window.addEventListener('drop', async (ev) => {
     ev.preventDefault(); endDrag();
     if (dragItem) { dragItem = null; return; }
     if (document.querySelector('dialog[open]')) return;
-    const fs = [...(ev.dataTransfer?.files || [])]; if (!fs.length) return;
+    const fs = await droppedFiles(ev.dataTransfer); if (!fs.length) return;
     // one PDF dropped while an entry without PDF is open belongs to this entry
     if (fs.length === 1 && isEntry(selected) && cat(selected) === 'missing' && /\.pdf$/i.test(fs[0].name)) attachTo(selected, fs); else handleFiles(fs);
   });

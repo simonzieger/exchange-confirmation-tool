@@ -67,16 +67,17 @@ To attach the file, put a ConfiForms Field macro that points to `signedPdf` into
 ## 6. Team workflow
 
 1. Export the entries as CSV and download the PDFs, one by one or as a ZIP file.
-2. Drop both into the tool. Entries with the status `Signed` are left out. It matches PDFs to entries by file name. Assign the rest by hand.
+2. Drop both into the tool. It matches PDFs to entries by file name. Entries with the status `Signed` are left out, and entries with the status `Rejected` until the student has corrected them. Assign the rest by hand.
 3. The tool fills in every form by itself. Review each one and press Enter to approve it, then *Save PDFs*.
-4. Rejected: *Copy reasons* → paste into `reason` → set `status` to `Rejected`.
-5. Finished: upload the PDF into `signedPdf` → set `status` to `Signed` or `Arrival part signed`.
+4. Turn on *Settings → Emails → Save email drafts with the PDFs*: the ZIP then has one Outlook draft for each student, with the signed PDF or the reasons. Check and send them.
+5. Set the `status` of every entry: `Signed`, `Arrival part signed` or `Rejected`. Without the status, the same entries come back in the next export.
 
 ## 7. Things to test
 
+- **Open the page without a login** (private window). Nobody may see other entries there. "Only own records" needs a login, so restrict the page to logged-in users.
 - **How the team downloads all PDFs at once.** The tool accepts the ZIP of "Download all" as it is. Older files in it do no harm: exact file names are matched first. With secure storage, ConfiForms creates one storage page (`storage_…`) per entry. Confluence can download all attachments of one page as a ZIP, but not of many pages. Without secure storage, all uploads are on the page with the form definition. That page must then be restricted to the team. Test if students can still submit and upload in this case.
 - What the CSV export writes into the file field column (file name, ID or link). Automatic matching depends on it.
 - What happens when two students upload files with the same name.
 - Secure storage permissions with a normal student account.
-- The date format of the export. The tool reads `YYYY-MM-DD`, `DD.MM.YYYY`, `DD/MM/YYYY`, "12 Oct 2026" and timestamps.
+- The date format of the export. The tool reads `YYYY-MM-DD`, `DD.MM.YYYY`, `DD/MM/YYYY`, "12 Oct 2026" and timestamps. `MM/DD/YYYY` is recognised when one day is later than the 12th. A date that it cannot read goes to *Needs your help*, never to the student.
 - A deletion period for entries and attachments, agreed with your data protection officer.

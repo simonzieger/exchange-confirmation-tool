@@ -102,7 +102,7 @@ expect(await page.evaluate(() => JSON.stringify(window.__tool.settings)) === rea
 await page.click('#btnPractice'); await page.waitForSelector('.row.k-approved');
 let hits = 0; const N = 6;
 for (let i = 0; i < N && !(await page.evaluate(() => window.__tool.idle)); i++) {
-  const row = page.locator('.row').nth(i % 2 ? 0 : 4); const want = await row.locator('.nm').innerText(); const b = await row.boundingBox();
+  const row = page.locator('.row').nth(i % 2 ? 0 : 4); const want = await row.locator('.nm').innerText(); let b = null; while (!b) b = await row.boundingBox(); // the list may be drawn again at this moment
   await page.mouse.move(b.x + 60, b.y + 20); await page.mouse.down(); await page.waitForTimeout(220); await page.mouse.up(); await page.waitForTimeout(60);
   const cur = await page.evaluate(() => { const s = window.__tool.selected; return s ? `${s.record.firstName} ${s.record.lastName}` : ''; });
   if (cur === want) hits++; else { hits = -99; console.log('   missed', want, 'got', cur); }

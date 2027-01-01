@@ -62,9 +62,11 @@ const SETTINGS = {
 };
 
 // Anchors whose value comes from an optional field of the web form
-const OPTIONAL_VALUES = { HOMEID: 'Student ID at your home university', PROGRAMME: 'Study programme', EXPDEPARTURE: 'Expected departure date' };
+const OPTIONAL_VALUES = { HOMEID: 'Student ID at your home university', PROGRAMME: 'Study programme', EXPDEPARTURE: 'Expected departure date', ARRIVAL: 'Arrival date' };
+// the arrival date is optional in the web form only for a departure
+const needsValue = (k) => OPTIONAL_VALUES[k] && (k !== 'ARRIVAL' || type() === 'departure');
 // Notes for the team that do not help a student
-const STAFF_ONLY = /^(Typo in|Missing # at the end)|already appears in the document|digital signature|Settings:|internal ID|embedded font|Ticked checkbox|already completed|could not add anchors|Limit removed|form field appearance|flatten/i;
+const STAFF_ONLY = /^(Typo in|Missing # at the end)|already appears in the document|digital signature|Settings:|internal ID|embedded font|Ticked checkbox|already completed|another signature|is not in the text of this PDF|could not add anchors|Limit removed|form field appearance|flatten/i;
 
 // ---------------------------------------------------------------------------
 // UI
@@ -177,7 +179,7 @@ async function run() {
   const blocks = [];
   const okish = res.status === 'ok' || res.status === 'warning';
   const nameOk = fileNameOk(current.name, ['pdf']);
-  const needValue = [...new Set((res.anchors || []).map((a) => a.key).filter((k) => OPTIONAL_VALUES[k]))];
+  const needValue = [...new Set((res.anchors || []).map((a) => a.key).filter(needsValue))];
   pdfState = { fileName: current.name, nameOk, code: okish && nameOk ? selfCheckCode(current.bytes, type()) : null, phase: res.phase, needValue };
   if (okish && !nameOk) {
     blocks.push(h('div', { class: 'verdict v-bad' }, h('h3', {}, 'Rename your file, then check it again'),
@@ -187,14 +189,18 @@ async function run() {
     blocks.push(h('div', { class: 'verdict v-ok' }, h('h3', {}, 'Your anchors look good'),
       res.phase === 'arrival-done'
         ? h('p', {}, 'We will sign the arrival part first. After your stay, upload exactly the PDF that we send you – we then sign the departure part.')
+        : res.phase === 'departure-done'
+          ? h('p', {}, 'This is the PDF with our signature for your arrival. Upload exactly this file for the departure part. Do not change it. You do not need a new code: leave the field "Self-check code" in the web form as it is.')
         : h('p', {}, 'You can upload this PDF. The preview below shows how it will look after we fill it in – with example data.'),
-      h('p', { class: 'small' }, 'Your self-check code is in the box "For the web form" above. It belongs to exactly this file and this request type. If you change or save the PDF again, check it here again – you get a new code.')));
+      res.phase === 'departure-done' ? null : h('p', { class: 'small' }, 'Your self-check code is in the box "For the web form" above. It belongs to exactly this file and this request type. If you change or save the PDF again, check it here again – you get a new code.')));
   } else if (res.status === 'rejected') {
     blocks.push(h('div', { class: 'verdict v-bad' }, h('h3', {}, 'Not ready yet. Please correct this:'),
       h('ul', { class: 'list' }, res.reasons.map((x) => h('li', {}, rich(x)))),
       h('p', { class: 'small' }, 'Correct your PDF, save it, and drop it here again.')));
   } else {
-    blocks.push(h('div', { class: 'verdict v-bad' }, h('h3', {}, 'This PDF cannot be checked'), h('p', {}, 'Please write to us and attach the PDF.')));
+    const complete = (res.staffErrors || []).some((x) => x.includes('already completed'));
+    blocks.push(h('div', { class: 'verdict v-bad' }, h('h3', {}, complete ? 'This PDF is already signed and complete' : 'This PDF cannot be checked'),
+      h('p', {}, complete ? 'You do not need to upload it again. For a new request, start with the original form of your home university.' : 'Please write to us and attach the PDF.')));
   }
   if (res.corrected && res.corrected.length) {
     blocks.push(h('div', { class: 'box b-warn' }, h('h4', {}, 'Small mistakes: we understood them, but please correct them'),
@@ -300,6 +306,7 @@ async function runShot() {
   if (r.retakes.length) {
     items.push(['warn', `Possible retake: ${[...new Set(r.retakes.map((x) => (x.date ? fmtDate(x.date) : 'date not readable')))].join(', ')}. A retake does not count as your last academic activity. Requests with a retake are checked by hand and take longer.`]);
   }
+  if (r.later.length) items.push(['warn', `There is a date in the future: ${r.later.map(fmtDate).join(', ')}. If this is an exam that you will take, please submit your request after it. We confirm your departure only after your last exam.`]);
   const bad = items.some((x) => x[0] === 'bad');
   const warn = items.some((x) => x[0] === 'warn');
   shotState = { nameOk, bad, warn, fileName: mine.name, date: r.lastRegular || null, retake: r.retakes.length > 0 };

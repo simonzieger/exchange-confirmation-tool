@@ -33,6 +33,9 @@ Every home university sends its own form. Instead of filling in each form by han
 - *Send back*: the reviewer found a mistake that the tool cannot see. The reasons go into the email draft for the student.
 - *Save PDFs* gives one ZIP file with the approved PDFs, `results.csv` and optional Outlook email drafts.
 - Easy start: a team imports one settings file and is ready. *Practice with sample data* shows the whole flow with invented students and does not touch the own settings.
+- Pages with a rotation (phone scans, landscape forms) are turned upright first. Anchors with two words (`#LAST NAME#`) or full-width characters from Asian keyboards are understood.
+- Entries that were signed, or sent back and not corrected yet, are left out. *Show* brings them into the list.
+- A dropped folder works like a ZIP file.
 - Accessible: works with the keyboard alone, at 200 % zoom, with more contrast and with Windows contrast themes. `npm run test:ui` checks every view with axe-core (WCAG 2.1 A and AA).
 - Takes a ZIP file with the uploads, for example from "Download all" in Confluence. Exact file names are matched first, so older files in it do no harm.
 - Follows the light or dark appearance of the computer and uses its system font.
@@ -74,6 +77,8 @@ Any form tool that exports CSV works. The tool finds the columns by their names.
 - For PDFs without form fields, the tool cannot know whether every field of the form has an anchor. The visual review stays necessary.
 - Covered anchors remain invisible in the PDF text layer (they can be found with Ctrl+F).
 - Long values are made smaller, not wrapped.
+- Anchors typed as page text are covered with a white box. On a coloured background the box stays visible.
+- The embedded font has Latin, Greek and Cyrillic letters. Names in other scripts get a note for the review.
 - Trust in the digital signature depends on the certificate authority. There is no timestamp server: the signing time is the computer's clock.
 - After the departure part is added, the document has one new signature for the whole document. The signature time of the arrival part is not kept.
 - Without a certificate, the lock is a permission lock only.
@@ -86,6 +91,8 @@ npm run build      # dist/confirmation-tool.html
 npm run cert       # self-signed test certificate in test/cert (password: test123)
 npm test           # core tests (Node)
 npm run test:ui    # browser tests (needs Chrome; set CHROME=/path/to/chrome)
+node test/fuzz_core.mjs 2000 7     # random forms and students: number, seed
+node test/ui_monkey.mjs 500 7      # random clicks and keys: steps, seed
 npm run fixtures   # rebuild test PDFs (needs Python, python-docx, LibreOffice, poppler)
 ```
 

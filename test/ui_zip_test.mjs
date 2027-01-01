@@ -37,7 +37,7 @@ for (const order of [['export.csv', 'attachments.zip'], ['attachments.zip', 'exp
   expect(got['Müller'][0] === 'Müller_Jörg.pdf', `${label}: name with umlauts`);
   expect(!got.Weber[0], `${label}: Weber_Tom.pdf is not taken for Lena Weber (${got.Weber[0]})`);
   expect(got.Dubois[0] === 'Dubois_Camille.pdf', `${label}: no file name in the export, matched by the name`);
-  expect(Object.keys(got).join() === 'Rossi,Müller,Weber,Dubois,Silva,Novak' && (await page.locator('#list').innerText()).includes('2 entries already signed'), `${label}: signed entries are not filled in again (${Object.keys(got)})`);
+  expect(Object.keys(got).join() === 'Rossi,Müller,Weber,Dubois,Silva' && (await page.locator('#list').innerText()).includes('2 entries already signed'), `${label}: signed and sent back entries are not filled in again (${Object.keys(got)})`);
   if (!order) {
     expect(await page.locator('.row.k-loose').count() === 0 && (await page.locator('.ghead:has-text("Files without an entry")').innerText()).includes('44'), 'older files are in a closed group');
     await page.click('.row:has-text("Lena")'); await page.waitForTimeout(300);

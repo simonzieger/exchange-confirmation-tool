@@ -8,7 +8,7 @@ import forge from 'node-forge';
 import signpdf from '@signpdf/signpdf';
 import { P12Signer } from '@signpdf/signer-p12';
 
-export const TOOL_VERSION = '1.2.0';
+export const TOOL_VERSION = '1.3.0';
 const META_KEY = 'ConfirmationToolData'; // catalog entry -> stream with JSON
 const META_KEY_OLD = 'TUMConfirmationData'; // read only (prototype files)
 
@@ -70,7 +70,12 @@ export const ALIASES = {
   FIRSTNAMES: 'FIRSTNAME', FULLNAMES: 'FULLNAME', CROSS: 'X', CHECK: 'X',
 };
 const MODIFIERS = ['FILLED', 'ARR', 'DEP'];
+const MOD_ALIASES = { ARRIVAL: 'ARR', DEPARTURE: 'DEP' }; // #STAMP:ARRIVAL#
 const ANCHOR_RE = /#\s*([A-Za-z]{2,20}|[Xx])\s*((?::\s*[A-Za-z]+\s*)*)#/g;
+// two words in one anchor: "#LAST NAME#", "#ARRIVAL_DATE#", "#DATE-ARR#". Only if the words together are a known anchor.
+const TWO_WORDS_RE = /#\s*([A-Za-z]{1,20})[ _-]([A-Za-z]{2,12})\s*((?::\s*[A-Za-z]+\s*)*)#/g;
+// Chinese, Japanese and Korean keyboards type full-width characters (U+FF01 to U+FF5E). Same length, so positions stay valid.
+const halfWidth = (t) => t.replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\ufe5f/g, '#');
 const STRAY_RE = /#\s*([A-Za-z]{3,20})(?![A-Za-z\s:]*#)/g;
 
 // Edit distance with swapped neighbours (optimal string alignment)
@@ -115,6 +120,7 @@ function resolveMods(list) {
   let fixed = false;
   const mods = list.map((m) => {
     if (MODIFIERS.includes(m)) return m;
+    if (MOD_ALIASES[m]) { fixed = true; return MOD_ALIASES[m]; }
     const c = closest(m, MODIFIERS);
     if (c) { fixed = true; return c; }
     return m;
@@ -129,23 +135,36 @@ function resolveMods(list) {
 export function parseAnchors(text) {
   const out = [];
   if (!text) return out;
+  const original = text; text = halfWidth(text);
+  const modList = (t) => (t ? t.split(':').map((x) => x.trim().toUpperCase()).filter(Boolean) : []);
   const re = new RegExp(ANCHOR_RE.source, 'g');
   let m;
   while ((m = re.exec(text))) {
-    const raw = m[0];
+    const raw = original.slice(m.index, m.index + m[0].length);
     const r = resolveKey(m[1]);
-    const mm = resolveMods(m[2] ? m[2].split(':').map((x) => x.trim().toUpperCase()).filter(Boolean) : []);
+    const mm = resolveMods(modList(m[2]));
     const a = { raw, key: r.key, mods: mm.mods, start: m.index, end: m.index + raw.length };
     if (r.fixed || mm.fixed) { a.fixed = 'typo'; a.typed = raw; }
     out.push(a);
   }
+  let cleaned = text.replace(new RegExp(ANCHOR_RE.source, 'g'), (x) => ' '.repeat(x.length));
+  // two words: "#LAST NAME#" is #LASTNAME#, "#DATE ARR#" is #DATE:ARR#
+  cleaned = cleaned.replace(new RegExp(TWO_WORDS_RE.source, 'g'), (x, w1, w2, rest, at) => {
+    const a = w1.toUpperCase(); const b = w2.toUpperCase();
+    const mod = MODIFIERS.includes(b) ? b : null; const word = mod ? a : a + b;
+    const key = ANCHORS[word] ? word : ALIASES[word];
+    if (!key) return x;
+    const mm = resolveMods((mod ? [mod] : []).concat(modList(rest)));
+    const raw = original.slice(at, at + x.length);
+    out.push({ raw, key, mods: mm.mods, start: at, end: at + x.length, fixed: 'typo', typed: raw });
+    return ' '.repeat(x.length);
+  });
   // missing # at the end: "#ARRIVAL" followed by a space, punctuation or the end of the text
-  const cleaned = text.replace(new RegExp(ANCHOR_RE.source, 'g'), (x) => ' '.repeat(x.length));
   const re2 = new RegExp(STRAY_RE.source, 'g');
   while ((m = re2.exec(cleaned))) {
     const r = resolveKey(m[1]);
     if (!ANCHORS[r.key] || r.key === 'X') continue;
-    const raw = text.slice(m.index, m.index + m[0].length);
+    const raw = original.slice(m.index, m.index + m[0].length);
     out.push({ raw, key: r.key, mods: [], start: m.index, end: m.index + raw.length, fixed: 'closing', typed: raw });
   }
   return out.sort((p, q) => p.start - q.start);
@@ -161,7 +180,7 @@ function replaceAnchors(text, fn) {
 const stripAnchors = (text) => replaceAnchors(text, () => ' ');
 
 function strayAnchors(text) {
-  const cleaned = stripAnchors(text);
+  const cleaned = halfWidth(stripAnchors(text));
   const out = [];
   const re = new RegExp(STRAY_RE.source, 'g');
   let m;
@@ -257,7 +276,7 @@ export const SCREENSHOT_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'pdf'];
 /** Checkbox "I could not add anchors" in the web form export (true / yes / the label / 1). */
 export function noAnchorsTicked(record) {
   const v = String((record && record.noAnchors) || '').trim();
-  return !!v && !/^(false|no|nein|0|off|-)$/i.test(v);
+  return !!v && !/^(false|no|nein|0|off|-|\[\s*\]|null|undefined|n\/a)$/i.test(v);
 }
 
 export function fmtDate(iso) {
@@ -266,27 +285,37 @@ export function fmtDate(iso) {
   return `${d}.${m}.${y}`;
 }
 
-export function parseDate(v) {
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MONTHS_DE = { mär: 2, mrz: 2, mae: 2, mai: 4, okt: 9, dez: 11 };
+const monthOf = (w) => { const k = w.slice(0, 3).toLowerCase(); return MONTHS.indexOf(k) >= 0 ? MONTHS.indexOf(k) + 1 : k in MONTHS_DE ? MONTHS_DE[k] + 1 : 0; };
+/**
+ * Date of the export -> ISO date. Returns '' for an empty value and for a value that cannot be read.
+ * monthFirst: the file writes dates like 10/31/2026.
+ */
+export function parseDate(v, monthFirst = false) {
   if (v === undefined || v === null) return '';
-  let s = String(v).trim();
+  const s = String(v).normalize('NFC').trim();
   if (!s) return '';
-  if (/^\d{12,13}$/.test(s)) { // timestamp in ms
-    const dt = new Date(Number(s));
-    return isoLocal(dt);
+  if (/^\d{12,13}$/.test(s)) return isoLocal(new Date(Number(s))); // timestamp in ms
+  // date and time with a time zone: the day on this computer counts (midnight in Munich is 22:00 or 23:00 UTC)
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(s)) {
+    const dt = new Date(s.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+    return Number.isNaN(dt.getTime()) ? '' : isoLocal(dt);
   }
-  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/);
   if (m) return iso(+m[1], +m[2], +m[3]);
-  m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
-  if (m) return iso(+m[3], +m[2], +m[1]);
-  const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-  m = s.match(/^(\d{1,2})\.?\s+([A-Za-z]{3,})\.?\s+(\d{4})/);
-  if (m) { const mo = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()); if (mo >= 0) return iso(+m[3], mo + 1, +m[1]); }
-  m = s.match(/^([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})/);
-  if (m) { const mo = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()); if (mo >= 0) return iso(+m[3], mo + 1, +m[2]); }
+  m = s.match(/^(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?!\d)/);
+  if (m) { const y = m[4].length === 2 ? 2000 + +m[4] : +m[4]; return monthFirst && m[2] === '/' ? iso(y, +m[1], +m[3]) : iso(y, +m[3], +m[1]); }
+  m = s.match(/^(?:\p{L}{2,}\.?,?\s+)?(\d{1,2})\.?[\s-]+(\p{L}{3,})\.?,?[\s-]+(\d{4})(?!\d)/u); // 12 Oct 2026, 12. Oktober 2026, 12-Oct-2026
+  if (m && monthOf(m[2])) return iso(+m[3], monthOf(m[2]), +m[1]);
+  m = s.match(/^(?:\p{L}{2,}\.?,?\s+)?(\p{L}{3,})\.?\s+(\d{1,2}),?\s+(\d{4})(?!\d)/u); // Oct 12, 2026
+  if (m && monthOf(m[1])) return iso(+m[3], monthOf(m[1]), +m[2]);
+  m = s.match(/^\p{L}{3}\s+(\p{L}{3})\s+(\d{1,2})\s+\d{2}:\d{2}:\d{2}\s+\S+\s+(\d{4})$/u); // Mon Oct 12 00:00:00 CEST 2026
+  if (m && monthOf(m[1])) return iso(+m[3], monthOf(m[1]), +m[2]);
   return '';
 }
 function iso(y, m, d) {
-  if (m < 1 || m > 12 || d < 1 || d > 31) return '';
+  if (m < 1 || m > 12 || d < 1 || d > new Date(Date.UTC(y, m, 0)).getUTCDate()) return '';
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 export function isoLocal(dt) { return iso(dt.getFullYear(), dt.getMonth() + 1, dt.getDate()); }
@@ -327,7 +356,7 @@ async function extractPageText(pdfjsLib, bytes, measure, password) {
   });
   const doc = await task.promise;
   const pages = [];
-  let lineCounter = 0;
+  let lineCounter = 0; let sideways = 0;
   for (let p = 1; p <= doc.numPages; p++) {
     const page = await doc.getPage(p);
     const tc = await page.getTextContent();
@@ -337,6 +366,7 @@ async function extractPageText(pdfjsLib, bytes, measure, password) {
     for (const it of tc.items) {
       if (!it.str) continue;
       const [a, b, c, d, e, f] = it.transform;
+      if ((Math.abs(b) > 0.01 || a < 0) && parseAnchors(it.str).some((x) => ANCHORS[x.key])) sideways++;
       if (Math.abs(b) > 0.01 || Math.abs(c) > 0.01 || a <= 0) continue; // only horizontal text
       const size = Math.abs(d) || Math.abs(a);
       items.push({ str: it.str, x: e, y: f, w: it.width, size });
@@ -423,7 +453,7 @@ async function extractPageText(pdfjsLib, bytes, measure, password) {
     }
     plain.push(texts.join('\n'));
   });
-  return { anchors, plain, stray, pageCount: pages.length, boxes: pages.map((p) => p.boxes) };
+  return { anchors, plain, stray, sideways, pageCount: pages.length, boxes: pages.map((p) => p.boxes) };
 }
 
 // Vertical lines (table borders) of a page, in PDF coordinates.
@@ -465,6 +495,70 @@ async function verticalLines(pdfjsLib, page) {
     }
   }
   return out;
+}
+
+/** Programs that take single pages out of a PDF often leave links to form fields that do not exist any more. */
+function dropBrokenFields(doc) {
+  const clean = (arr, depth) => {
+    for (let i = arr.size() - 1; i >= 0; i--) {
+      const f = doc.context.lookup(arr.get(i));
+      if (!(f instanceof PDFDict)) { arr.remove(i); continue; }
+      const kids = doc.context.lookup(f.get(PDFName.of('Kids')));
+      if (kids instanceof PDFArray && depth < 8) clean(kids, depth + 1);
+    }
+  };
+  const acro = doc.context.lookup(doc.catalog.get(PDFName.of('AcroForm')));
+  const fields = acro instanceof PDFDict && doc.context.lookup(acro.get(PDFName.of('Fields')));
+  if (fields instanceof PDFArray) clean(fields, 0);
+}
+
+/**
+ * Scans and landscape forms often carry a page rotation (/Rotate). Turn such pages upright for good: the content gets
+ * a matrix, the form fields and text boxes get new positions. Afterwards "up" is up for every later step.
+ * Returns how many pages were turned.
+ */
+function turnUpright(doc) {
+  let n = 0; const seen = new Set();
+  const nums = (arr) => arr.asArray().map((x) => { const v = doc.context.lookup(x); return v instanceof PDFNumber ? v.asNumber() : 0; });
+  for (const page of doc.getPages()) {
+    const r = ((Math.round(page.getRotation().angle / 90) * 90) % 360 + 360) % 360;
+    if (!r) continue;
+    const box = page.getCropBox(); const { x: x0, y: y0, width: w, height: h } = box;
+    const M = r === 90 ? [0, -1, 1, 0, -y0, x0 + w] : r === 180 ? [-1, 0, 0, -1, x0 + w, y0 + h] : [0, 1, -1, 0, y0 + h, -x0];
+    const pt = (x, y) => [x * M[0] + y * M[2] + M[4], x * M[1] + y * M[3] + M[5]];
+    const turn = ([a, b, c, d]) => { const p = pt(a, b); const q = pt(c, d); return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])]; };
+    page.node.normalize();
+    const stream = (t) => doc.context.register(doc.context.flateStream(t));
+    page.node.wrapContentStreams(stream(`q ${M.join(' ')} cm\n`), stream('\nQ\n'));
+    const W = r === 180 ? w : h; const H = r === 180 ? h : w;
+    for (const k of ['MediaBox', 'CropBox', 'BleedBox', 'TrimBox', 'ArtBox']) page.node.delete(PDFName.of(k));
+    page.node.set(PDFName.of('MediaBox'), doc.context.obj([0, 0, W, H]));
+    page.node.set(PDFName.of('CropBox'), doc.context.obj([0, 0, W, H]));
+    page.node.set(PDFName.of('Rotate'), PDFNumber.of(0));
+    const annots = page.node.Annots();
+    for (let i = 0; annots && i < annots.size(); i++) {
+      const dict = doc.context.lookup(annots.get(i));
+      if (!(dict instanceof PDFDict) || seen.has(dict)) continue;
+      seen.add(dict);
+      const rect = dict.lookup(PDFName.of('Rect'));
+      if (rect instanceof PDFArray && rect.size() === 4) dict.set(PDFName.of('Rect'), doc.context.obj(turn(nums(rect))));
+      const mk = dict.lookup(PDFName.of('MK'));
+      if (mk instanceof PDFDict) { const old = mk.lookup(PDFName.of('R')); const v = ((old instanceof PDFNumber ? old.asNumber() : 0) - r + 360) % 360; if (v) mk.set(PDFName.of('R'), PDFNumber.of(v)); else mk.delete(PDFName.of('R')); }
+      const walk = (o, depth) => { // appearance streams: turn them with the page
+        const st = doc.context.lookup(o);
+        if (!st || seen.has(st)) return;
+        if (st.dict instanceof PDFDict) {
+          seen.add(st);
+          const mx = st.dict.lookup(PDFName.of('Matrix'));
+          const [a, b, c, d, e, f] = mx instanceof PDFArray && mx.size() === 6 ? nums(mx) : [1, 0, 0, 1, 0, 0];
+          st.dict.set(PDFName.of('Matrix'), doc.context.obj([a * M[0] + b * M[2], a * M[1] + b * M[3], c * M[0] + d * M[2], c * M[1] + d * M[3], e * M[0] + f * M[2], e * M[1] + f * M[3]]));
+        } else if (st instanceof PDFDict && depth < 2) for (const [, v] of st.entries()) walk(v, depth + 1);
+      };
+      const ap = dict.get(PDFName.of('AP')); if (ap) walk(ap, 0);
+    }
+    n++;
+  }
+  return n;
 }
 
 function detectFieldsAndAnnots(doc) {
@@ -509,7 +603,8 @@ function detectFieldsAndAnnots(doc) {
       const rest = stripAnchors(val).trim();
       if (rest) plain.push(rest);
       const widgets = field.acroField.getWidgets();
-      let daSize = parseDA(field.acroField.getDefaultAppearance());
+      let daSize = parseDA(field.acroField.getDefaultAppearance()); let tiny = false;
+      if (daSize && daSize < 5) { daSize = 0; tiny = true; }
       widgets.forEach((wdg, wi) => {
         const r = wdg.getRectangle();
         let pi = 0;
@@ -520,7 +615,7 @@ function detectFieldsAndAnnots(doc) {
         for (const a of found) {
           anchors.push({
             ...a, source: 'field', fieldName: field.getName(), widget: wi, page: Math.max(0, pi),
-            x: r.x, y: r.y, w: r.width, h: r.height, size: daSize || Math.min(11, r.height * 0.7), fieldValue: val,
+            x: r.x, y: r.y, w: r.width, h: r.height, size: daSize || Math.min(11, r.height * 0.7), fieldValue: val, tiny,
           });
         }
       });
@@ -680,8 +775,8 @@ function removeSignatures(doc) {
 export async function checkSignatureIntegrity(bytes) {
   const s = latin1(bytes);
   const re = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g;
-  let m; let last = null;
-  while ((m = re.exec(s))) last = m.slice(1).map(Number);
+  let m; let last = null; let count = 0;
+  while ((m = re.exec(s))) { last = m.slice(1).map(Number); count++; }
   if (!last) return { signed: false };
   const [a, b, c, d] = last;
   if (a !== 0 || c + d > bytes.length || b > c) return { signed: true, ok: false, why: 'invalid byte range' };
@@ -706,7 +801,7 @@ export async function checkSignatureIntegrity(bytes) {
   data.set(bytes.subarray(c, c + d), b);
   const h = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', data));
   const ok = latin1(h) === digest;
-  return { signed: true, ok, coversAll, why: ok ? (coversAll ? '' : 'changes after signing') : 'content changed' };
+  return { signed: true, count, ok, coversAll, why: ok ? (coversAll ? '' : 'changes after signing') : 'content changed' };
 }
 
 // ---------------------------------------------------------------------------
@@ -719,6 +814,10 @@ export async function checkSignatureIntegrity(bytes) {
  * @param {object} env       { pdfjsLib, fontkit, fontBytes, measure, today }
  */
 export async function processDocument(bytes, record, settings, env) {
+  // a hidden date field of the web form keeps its old value: a request for an arrival has no departure date
+  if (record.requestType === 'arrival' && record.departure) record = { ...record, departure: '' };
+  record = { ...record };
+  for (const [k, v] of Object.entries(record)) if (typeof v === 'string') record[k] = v.normalize('NFC'); // names typed on a Mac
   const res = { status: 'ok', reasons: [], warnings: [], staffErrors: [], marks: [], output: null, phase: '', anchors: [], corrected: [] };
   const today = env.today;
   // codes first: later steps hand the bytes to pdf.js
@@ -734,14 +833,15 @@ export async function processDocument(bytes, record, settings, env) {
   // 1. Open the PDF
   let doc;
   let wasEncrypted = false;
+  const load = async (opt) => { const d = await PDFDocument.load(bytes, { ...opt, updateMetadata: false }); if (!d.getPages().every((p) => p.getWidth() > 0)) throw new Error('no pages'); return d; }; // a damaged file often fails only here
   try {
-    doc = await PDFDocument.load(bytes, { updateMetadata: false });
+    doc = await load({});
     if (doc.isEncrypted) throw new Error('encrypted');
   } catch (e) {
     doc = null;
     wasEncrypted = true;
     for (const pw of ['', settings.ownerPassword].filter((x) => x !== undefined)) {
-      try { doc = await PDFDocument.load(bytes, { password: pw, updateMetadata: false }); break; } catch (e2) { doc = null; }
+      try { doc = await load({ password: pw }); break; } catch (e2) { doc = null; }
     }
     if (!doc) {
       res.status = 'rejected';
@@ -750,6 +850,7 @@ export async function processDocument(bytes, record, settings, env) {
     }
   }
   doc.registerFontkit(env.fontkit);
+  dropBrokenFields(doc);
 
   // 2. Pending anchors from an earlier arrival-only run (phase 2)
   if (wasEncrypted) {
@@ -771,21 +872,36 @@ export async function processDocument(bytes, record, settings, env) {
   }
   if (done && !pending) {
     res.status = 'error';
-    res.staffErrors.push(`This PDF was already completed by the tool on ${fmtDate(done.on)}. Nothing to do.`);
+    res.staffErrors.push(`This PDF was already completed by the tool on ${fmtDate(done.on)}. Nothing to do. If the student needs something else, send the entry back and ask for the original form of the home university.`);
     return res;
+  }
+  if (pending && settings.requireSignature && !prevSig.signed && !wasEncrypted) {
+    res.status = 'rejected';
+    res.reasons.push('The signature of the arrival part is missing in your PDF. Please upload exactly the PDF that we sent you, without any changes. Do not print it or save it again.');
+    return res;
+  }
+  if (pending && prevSig.count > 1) res.warnings.push('Somebody added another signature after we signed the arrival part. Please compare the arrival part with your records.');
+  let upright = bytes; // what pdf.js reads
+  if (!pending && turnUpright(doc)) {
+    upright = await doc.save({ useObjectStreams: false, updateFieldAppearances: false });
+    doc = await PDFDocument.load(upright, { updateMetadata: false });
+    doc.registerFontkit(env.fontkit);
+    upright = new Uint8Array(upright);
   }
 
   // 3. Detect anchors
   let textRes;
   try {
-    textRes = await extractPageText(env.pdfjsLib, bytes, env.measure, settings.ownerPassword || '');
+    textRes = await extractPageText(env.pdfjsLib, upright, env.measure, settings.ownerPassword || '');
   } catch (e) {
-    try { textRes = await extractPageText(env.pdfjsLib, bytes, env.measure, ''); } catch (e2) { textRes = { anchors: [], plain: [], stray: [] }; }
+    try { textRes = await extractPageText(env.pdfjsLib, upright, env.measure, ''); } catch (e2) { textRes = { anchors: [], plain: [], stray: [] }; }
   }
   const fa = detectFieldsAndAnnots(doc);
   let anchors = [...textRes.anchors, ...fa.anchors];
   const plainText = [...textRes.plain, ...fa.plain].join('\n');
   const stray = [...(textRes.stray || []), ...fa.stray];
+  // Departure part: only the stored places count. The old anchors under the white boxes were checked the first time.
+  if (pending) { anchors = []; stray.length = 0; }
   res.anchors = anchors.map((a) => ({ key: a.key, raw: a.raw, mods: a.mods, page: a.page + 1, source: a.source }));
 
   const reject = (msg) => { res.reasons.push(msg); };
@@ -800,7 +916,7 @@ export async function processDocument(bytes, record, settings, env) {
     a.tag = a.mods.includes('ARR') ? 'ARR' : (a.mods.includes('DEP') ? 'DEP' : '');
   }
   for (const s of stray) {
-    if (s.known) reject(`Incomplete anchor "${s.token}"${s.page !== undefined ? ` (page ${s.page + 1})` : ''}. Every anchor needs a # at the start and at the end, for example #LASTNAME#.`);
+    if (s.known) reject(`Incomplete anchor "${s.token}"${s.page !== undefined ? ` (page ${s.page + 1})` : ''}. Every anchor needs a # at the start and at the end, for example #LASTNAME#. If the anchor is split over two lines, use a smaller font size so that it fits on one line.`);
     else res.warnings.push(`Text "${s.token}" looks like an anchor but is not one. Please check.`);
   }
   anchors = anchors.filter((a) => ANCHORS[a.key]);
@@ -832,7 +948,8 @@ export async function processDocument(bytes, record, settings, env) {
     }
     if (!anchors.length) {
       res.status = 'rejected';
-      reject('We found no anchors in your PDF. Please type the anchors (for example #LASTNAME#) into the form digitally. Handwritten anchors do not work.');
+      if (textRes.sideways) reject('The anchors in your PDF stand sideways. Please turn the page upright first (for example in Adobe Acrobat Reader or Preview), then type the anchors and save the PDF.');
+      else reject('We found no anchors in your PDF. Please type the anchors (for example #LASTNAME#) into the form digitally. Handwritten anchors do not work.');
       return res;
     }
     if (!mode) {
@@ -898,7 +1015,10 @@ export async function processDocument(bytes, record, settings, env) {
     if (a.filled) continue;
     const v = valueFor(a.key, ctx);
     a.value = v;
-    if (v.missing === 'student') {
+    const raw = v.missing === 'student' && record.unreadable && record.unreadable[ANCHORS[a.key].field];
+    if (raw) {
+      res.staffErrors.push(`The tool cannot read the ${ANCHORS[a.key].label.toLowerCase()} "${raw}" from the export. Please click "Edit data…" and enter the date.`);
+    } else if (v.missing === 'student') {
       reject(`Your document contains ${a.raw || '#' + a.key + '#'}, but the web form has no value for "${ANCHORS[a.key].label}". Please edit your entry and add it.`);
     } else if (v.missing === 'staff') {
       res.staffErrors.push(`Settings: no value for #${a.key}# (${ANCHORS[a.key].label}).`);
@@ -914,7 +1034,7 @@ export async function processDocument(bytes, record, settings, env) {
     if (start === null) res.warnings.push(`Could not find the semester start from "${record.semester || ''}" / "${record.acadYear || ''}". Please check the arrival date by hand.`);
     else if (datesUsed.ARRIVAL < start) reject(`Your arrival date (${fmtDate(datesUsed.ARRIVAL)}) is before the start of your semester (${fmtDate(start)}). ${fmtDate(start)} is the earliest date we can confirm, also if your first activity (e.g. a language course) was earlier. Please edit your entry and enter ${fmtDate(start)}.`);
   }
-  if (mode === 'phase2' && !record.departure) reject('Please enter your departure date in the web form.');
+  if (mode === 'phase2' && !record.departure && !(record.unreadable && record.unreadable.departure)) reject('Please enter your departure date in the web form.');
   if ((datesUsed.DEPARTURE || datesUsed.ARRIVAL) && settings.winterStart && settings.summerStart) {
     const end = semesterEnd(record.semester, record.acadYear, settings);
     for (const [key, label] of [['ARRIVAL', 'arrival'], ['DEPARTURE', 'departure']]) {
@@ -939,7 +1059,8 @@ export async function processDocument(bytes, record, settings, env) {
   }
 
   // self-check code: the student must have checked exactly this PDF with the self-check
-  if (codes) {
+  // (not for the departure part: there the PDF is ours, and our signature proves that nothing was changed)
+  if (codes && mode !== 'phase2') {
     const typed = normalizeCode(record.selfCheckCode);
     const type = CODE_TYPES.includes(record.requestType) ? record.requestType : '';
     if (!String(record.selfCheckCode || '').trim()) {
@@ -957,9 +1078,14 @@ export async function processDocument(bytes, record, settings, env) {
     if (a && /^[0-9]+$/.test(a.value.text)) res.staffErrors.push(`The value for #${key}# is "${a.value.text}". This looks like an internal ID of the web form, not a name. Please check the CSV export.`);
   }
 
+  // departure part: the PDF must belong to this student (two files can be mixed up)
+  if (mode === 'phase2' && norm(record.lastName).length >= 2 && !norm(plainText).includes(norm(record.lastName))) {
+    res.warnings.push(`The family name "${record.lastName}" is not in the text of this PDF. Please check that the file belongs to this student.`);
+  }
+
   // 9. Duplicate check: value already in the document but anchor without :FILLED
   for (const key of ['LASTNAME', 'FULLNAME', 'HOMEUNI', 'STUDENTID', 'HOMEID']) {
-    const a = toWrite.find((x) => x.key === key && !x.filled && x.value && x.value.text);
+    const a = mode !== 'phase2' && toWrite.find((x) => x.key === key && !x.filled && x.value && x.value.text);
     if (!a) continue;
     const needle = norm(key === 'FULLNAME' ? record.lastName : a.value.text);
     if (needle.length >= 3 && norm(plainText).includes(needle)) {
@@ -1212,7 +1338,7 @@ export async function processDocument(bytes, record, settings, env) {
         field.setFontSize(Math.max(7, Math.min(12, a0.h * 0.75)));
       } else if (a0.size && val) {
         const w = font.widthOfTextAtSize(val, a0.size);
-        if (w > a0.w - 4) field.setFontSize(Math.max(6, (a0.size * (a0.w - 4)) / w));
+        if (w > a0.w - 4) field.setFontSize(Math.max(6, (a0.size * (a0.w - 4)) / w)); else if (a0.tiny) field.setFontSize(a0.size);
       }
     } catch (e) {
       res.warnings.push(`Could not write into field "${name}": ${e.message}`);
@@ -1288,8 +1414,9 @@ export function semesterStart(semester, acadYear, settings) {
   const y = Number(m[1]);
   const sem = String(semester || '').toLowerCase();
   const mmdd = (v) => (/^\d{2}-\d{2}$/.test(String(v || '')) ? v : null);
+  if (/year|jahr/.test(sem)) return mmdd(settings.winterStart) ? `${y}-${settings.winterStart}` : null;
   if (/summer|sommer/.test(sem)) return mmdd(settings.summerStart) ? `${y + 1}-${settings.summerStart}` : null;
-  if (/winter|year|jahr/.test(sem)) return mmdd(settings.winterStart) ? `${y}-${settings.winterStart}` : null;
+  if (/winter/.test(sem)) return mmdd(settings.winterStart) ? `${y}-${settings.winterStart}` : null;
   return null;
 }
 
@@ -1300,7 +1427,7 @@ export function semesterEnd(semester, acadYear, settings) {
   const y = Number(m[1]);
   const sem = String(semester || '').toLowerCase();
   let next = null;
-  if (/winter/.test(sem)) next = `${y + 1}-${settings.summerStart}`;
+  if (/winter/.test(sem) && !/year|jahr/.test(sem)) next = `${y + 1}-${settings.summerStart}`;
   else if (/summer|sommer|year|jahr/.test(sem)) next = `${y + 1}-${settings.winterStart}`;
   if (!next || !/^\d{4}-\d{2}-\d{2}$/.test(next)) return null;
   const d = new Date(`${next}T12:00:00Z`);
@@ -1450,6 +1577,9 @@ export function verifyExamList(text, record, today, settings = {}) {
   const undated = all.filter((l) => !l.date);
   const lines = all.filter((l) => l.date && l.date >= lower && (!today || l.date <= today));
   const dates = [...new Set(lines.map((l) => l.date))].sort();
+  // an exam that is still to come: then the stay is not over, whatever the web form says
+  const later = today ? [...new Set(all.filter((l) => l.date && l.date > today && l.date <= addDaysISO(today, 200)).map((l) => l.date))].sort() : [];
+  if (later.length) notes.push(`The exam list also has a date in the future: ${later.map(fmtDate).join(', ')}. If this is an exam, the stay is not over yet. Please check it.`);
   const retakes = [...lines.filter((l) => l.retakeWord || l.retakePeriod), ...undated];
   const regular = [...new Set(lines.filter((l) => !l.retakeWord && !l.retakePeriod).map((l) => l.date))].sort();
   const lastExam = dates.length ? dates[dates.length - 1] : '';
@@ -1472,7 +1602,7 @@ export function verifyExamList(text, record, today, settings = {}) {
     dateOk = lastExam <= dep;
     if (!dateOk) notes.push(`Exam on ${fmtDate(lastExam)} is after the departure date ${fmtDate(dep)}.`);
   }
-  return { verified: nameFound && dateOk && retakes.length === 0 && !eiLast, nameFound, lastExam, lastRegular, retakes, eiLast, dates, notes };
+  return { verified: nameFound && dateOk && retakes.length === 0 && !eiLast && !later.length, later, nameFound, lastExam, lastRegular, retakes, eiLast, dates, notes };
 }
 function addDaysISO(iso, n) { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 

@@ -6,8 +6,8 @@ We sign the confirmation form of your home university. We fill in the data for y
 
 ## Before you start
 
-- **Arrival** is the day of your first academic activity at [host university] (for example orientation week, language course or welcome event). It is not the day you arrive in Munich.
-- **Departure** is the day of your last academic activity at [host university] (for example your last exam or the end of your thesis). It is not the day you leave Munich.
+- **Arrival** is the day of your first academic activity at [host university] (for example orientation week, language course or welcome event). It is not the day you arrive in the city.
+- **Departure** is the day of your last academic activity at [host university] (for example your last exam or the end of your thesis). It is not the day you leave the city.
 - **We never sign in advance.** We sign only on or after the date that we confirm. Requests with dates in the future are rejected automatically.
 - Get the form from your **home university**. We do not provide our own form. The form must be in English or German.
 
@@ -79,9 +79,13 @@ If your form asks for something that is **not** in these lists (for example "pur
 - Arrival part: `#ARRIVAL#` … `#DATE:ARR#` … `#STAMP:ARR#`
 - Departure part: `#DEPARTURE#` … `#DATE:DEP#` … `#STAMP:DEP#`
 
-Choose "Arrival and departure (one document)" in the web form. We sign the arrival part first and send you the PDF. **After your last academic activity**, edit your entry, enter your departure date and upload exactly the PDF that we sent you. Do not change it. We then sign the departure part.
+Choose "Arrival and departure (one document)" in the web form. We sign the arrival part first and send you the PDF. **After your last academic activity**, edit your entry, enter your departure date, add the screenshot of your exam list and upload exactly the PDF that we sent you. Do not change it. You do not need a new self-check code for it: leave the code as it is. We then sign the departure part.
 
 **Your form has checkboxes** (for example "Studies" or "Traineeship"). Type `#X#` at the box that applies to you: replace the empty box ☐ with `#X#`, or type it directly on the box. We write an X there. Do not tick the box yourself. Your PDF has real checkboxes that you can click? Then click the correct box yourself. In a form with an arrival part and a departure part, use `#X:ARR#` or `#X:DEP#`.
+
+**A field is too short for the anchor, or it accepts only a date.** Leave the field empty. Put the anchor on top of it with the "Add text" function of your PDF viewer. In a narrow table cell, use a smaller font size: an anchor must stay on one line.
+
+**Your scan is sideways or upside down.** Turn the page upright first and save the PDF (scanner app, Adobe Acrobat Reader, Preview on a Mac). Then type the anchors.
 
 **You really cannot add anchors** (for example, the PDF is protected and your home university has no editable version). Upload the form without anchors, tick "I could not add anchors" in the web form and tell us why. We then fill it in by hand. This takes longer.
 
@@ -103,7 +107,7 @@ Do not protect the PDF with a password.
 
 Also check:
 
-- [ ] All anchors are visible in the saved file.
+- [ ] All anchors are visible and upright in the saved file.
 - [ ] Each anchor has a `#` at the start and at the end.
 - [ ] Your name, `#DATE#` and `#STAMP#` are there, plus `#ARRIVAL#` and/or `#DEPARTURE#`.
 - [ ] Our part has anchors too, and you did not sign or date it yourself.
